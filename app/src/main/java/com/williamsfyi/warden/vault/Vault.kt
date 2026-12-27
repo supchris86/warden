@@ -15,7 +15,7 @@ enum class ItemType(val code: Int, val label: String) {
     companion object { fun of(code: Int) = entries.firstOrNull { it.code == code } }
 }
 
-data class ItemField(val name: String, val value: String, val type: Int) {
+data class ItemField(val name: String, val value: String, val type: Int, val linkedId: Int? = null) {
     val hidden get() = type == 1
     val boolean get() = type == 2
     val linked get() = type == 3
@@ -23,7 +23,7 @@ data class ItemField(val name: String, val value: String, val type: Int) {
 data class ItemUri(val uri: String, val match: Int?)
 data class Login(val username: String?, val password: String?, val totp: String?, val uris: List<ItemUri>, val passkeys: Int, val passwordRevisionDate: String?)
 data class Card(val cardholderName: String?, val brand: String?, val number: String?, val expMonth: String?, val expYear: String?, val code: String?)
-data class Identity(val values: List<Pair<String, String>>) {
+data class Identity(val values: List<Pair<String, String>>, val byKey: Map<String, String> = emptyMap()) {
     val fullName: String? get() = listOf("First name", "Middle name", "Last name").mapNotNull { k -> values.firstOrNull { it.first == k }?.second }.joinToString(" ").ifBlank { null }
 }
 data class SshKey(val privateKey: String?, val publicKey: String?, val fingerprint: String?)
@@ -48,6 +48,10 @@ data class VaultItem(
     val fields: List<ItemField> = emptyList(),
     val passwordHistory: List<PasswordHistory> = emptyList(),
     val attachments: Int = 0,
+    /** False for an organization item this account may only view. */
+    val canEdit: Boolean = true,
+    /** Passkeys saved on this login (still encrypted; Warden decrypts one only to use it). */
+    val passkeys: List<org.json.JSONObject> = emptyList(),
     /** Fields that couldn't be decrypted (a damaged value or a key this device doesn't have). */
     val problems: Int = 0,
 ) {
@@ -159,13 +163,14 @@ object VaultReader {
         }
         val card = c.optJSONObject("card")?.let { k -> Card(d(k.str("cardholderName")), d(k.str("brand")), d(k.str("number")), d(k.str("expMonth")), d(k.str("expYear")), d(k.str("code"))) }
         val identity = c.optJSONObject("identity")?.let { o ->
-            Identity(IDENTITY_FIELDS.mapNotNull { (k, label) -> d(o.str(k))?.takeIf { it.isNotBlank() }?.let { label to it } })
+            val byKey = IDENTITY_FIELDS.mapNotNull { (k, _) -> d(o.str(k))?.takeIf { it.isNotBlank() }?.let { k to it } }.toMap()
+            Identity(IDENTITY_FIELDS.mapNotNull { (k, label) -> byKey[k]?.let { label to it } }, byKey)
         }
         val ssh = c.optJSONObject("sshKey")?.let { s -> SshKey(d(s.str("privateKey")), d(s.str("publicKey")), d(s.str("keyFingerprint"))) }
         val fields = buildList {
             val a = c.optJSONArray("fields")
             if (a != null) for (i in 0 until a.length()) a.optJSONObject(i)?.let { f ->
-                add(ItemField(d(f.str("name")) ?: "", d(f.str("value")) ?: "", f.optInt("type", 0)))
+                add(ItemField(d(f.str("name")) ?: "", d(f.str("value")) ?: "", f.optInt("type", 0), if (f.isNull("linkedId")) null else f.optInt("linkedId")))
             }
         }
         val history = buildList {
@@ -179,10 +184,12 @@ object VaultReader {
             revisionDate = c.str("revisionDate"), creationDate = c.str("creationDate"), deleted = c.str("deletedDate") != null,
             login = login, card = card, identity = identity, sshKey = ssh, fields = fields, passwordHistory = history,
             attachments = c.optJSONArray("attachments")?.length() ?: 0, problems = problems,
+            canEdit = c.optBoolean("edit", true),
+            passkeys = c.optJSONObject("login")?.optJSONArray("fido2Credentials")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList(),
         ).also { if (key !== outer) key.wipe() }
     }
 
-    private val IDENTITY_FIELDS = listOf(
+    val IDENTITY_FIELDS = listOf(
         "title" to "Title", "firstName" to "First name", "middleName" to "Middle name", "lastName" to "Last name",
         "username" to "Username", "company" to "Company", "email" to "Email", "phone" to "Phone",
         "address1" to "Address", "address2" to "Address 2", "address3" to "Address 3", "city" to "City",

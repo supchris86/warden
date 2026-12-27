@@ -13,7 +13,11 @@ import com.williamsfyi.warden.api.VaultwardenApi.TokenResult
 import com.williamsfyi.warden.crypto.WardenCrypto
 import com.williamsfyi.warden.store.SecureStore
 import com.williamsfyi.warden.store.Session
+import com.williamsfyi.warden.vault.ItemDraft
 import com.williamsfyi.warden.vault.Keyring
+import com.williamsfyi.warden.vault.VaultItem
+import com.williamsfyi.warden.vault.VaultWriter
+import com.williamsfyi.warden.vault.str
 import com.williamsfyi.warden.vault.Vault
 import com.williamsfyi.warden.vault.VaultReader
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +55,8 @@ class Warden(private val context: Context) {
 
     private var session: Session? = null
     private var keys: Keyring? = null
+    /** The sync answer (still encrypted) the open vault was read from; edits start from its items. */
+    private var rawSync: JSONObject? = null
     private var syncJob: Job? = null
 
     // Kept only between the password step and the 2-step step of a sign-in.
@@ -196,8 +202,10 @@ class Warden(private val context: Context) {
     private suspend fun openVault(userKey: WardenCrypto.SymmetricKey, sync: JSONObject, syncedAt: Long) {
         val vault = withContext(Dispatchers.Default) {
             val k = VaultReader.keyring(sync, userKey)
-            keys?.takeIf { it !== k }?.wipe()
+            // The old keyring shares the account key with the new one: wipe only what isn't carried over.
+            keys?.takeIf { it !== k }?.let { old -> old.orgs.values.forEach { it.wipe() }; if (old.user !== k.user) old.user.wipe() }
             keys = k
+            rawSync = sync
             VaultReader.vault(sync, k)
         }
         if (syncedAt > 0) prefs.edit().putLong("lastSync", syncedAt).apply()
@@ -258,6 +266,102 @@ class Warden(private val context: Context) {
         }
     }
 
+    // ----- adding, editing and deleting -----
+
+    /** True while the vault is open (the autofill and passkey services check this). */
+    val isUnlocked: Boolean get() = keys != null && _screen.value is Screen.Unlocked
+
+    /** The open vault, or null when locked. */
+    val vault: Vault? get() = (_screen.value as? Screen.Unlocked)?.vault
+
+    private suspend fun <T> online(block: (VaultwardenApi, String) -> T): T {
+        val s = session ?: throw IllegalStateException("Not signed in")
+        return withContext(Dispatchers.IO) {
+            val token = accessToken(s) ?: throw VaultwardenApi.ApiException("Your sign-in expired. Lock Warden and sign in again.", 401)
+            block(api(s.serverUrl, s.deviceId), token)
+        }
+    }
+
+    private fun rawCipher(id: String): JSONObject? {
+        val a = rawSync?.optJSONArray("ciphers") ?: return null
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("id") == id) return it }
+        return null
+    }
+
+    /** Saves the editor's draft (a new item, or changes to one) and returns the item's id. */
+    suspend fun saveItem(draft: ItemDraft): String = saveRequest(draft.id) { raw, key, previous -> VaultWriter.request(draft, raw, key, previous) }
+
+    /** Saves a request built from the item as the server sent it (used by the editor and by passkeys). */
+    suspend fun saveRequest(id: String?, build: (JSONObject?, WardenCrypto.SymmetricKey, VaultItem?) -> JSONObject): String {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val raw = id?.let { rawCipher(it) ?: throw IllegalStateException("That item isn't in this vault any more") }
+        val key = VaultWriter.keyFor(raw, k) ?: throw IllegalStateException("This phone doesn't have the key for that item")
+        val previous = id?.let { vault?.item(it) }
+        val request = withContext(Dispatchers.Default) { try { build(raw, key, previous) } finally { if (key !== k.user && !k.orgs.values.any { it === key }) key.wipe() } }
+        val saved = VaultReader.parse(online { api, token -> api.saveCipher(token, id, request) })
+        applyChange { VaultWriter.replaceCipher(it, saved) }
+        return saved.optString("id")
+    }
+
+    /** Moves an item to the trash. */
+    suspend fun trashItem(id: String) {
+        online { api, token -> api.trashCipher(token, id) }
+        applyChange { VaultWriter.removeCipher(it, id) }
+    }
+
+    suspend fun createFolder(name: String): String {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val folder = VaultReader.parse(online { api, token -> api.createFolder(token, WardenCrypto.encryptString(name.trim(), k.user)) })
+        applyChange { VaultWriter.addFolder(it, folder) }
+        return folder.optString("id")
+    }
+
+    private suspend fun applyChange(change: (JSONObject) -> JSONObject) {
+        val k = keys ?: return
+        val sync = change(rawSync ?: JSONObject())
+        withContext(Dispatchers.IO) { store.write(SYNC, sync.toString().toByteArray()) }
+        val cur = _screen.value as? Screen.Unlocked
+        openVault(k.user, sync, prefs.getLong("lastSync", 0))
+        (_screen.value as? Screen.Unlocked)?.let { if (cur != null) _screen.value = it.copy(lastSync = cur.lastSync) }
+    }
+
+    /** Runs [block] with the open keyring (passkeys decrypt their private keys with it). */
+    fun <T> withKeys(block: (Keyring) -> T): T? = keys?.let(block)
+
+    fun rawItem(id: String): JSONObject? = rawCipher(id)
+
+    // ----- biometric unlock -----
+
+    val biometricEnabled: Boolean get() = Biometric.isEnabled(context)
+
+    /** Wraps the open account key with the biometric key, after the person confirms with a fingerprint or face. */
+    fun enableBiometric(cipher: javax.crypto.Cipher): Boolean {
+        val k = keys ?: return false
+        return runCatching { Biometric.save(context, cipher, k.user.toBytes()) }.isSuccess
+    }
+
+    fun disableBiometric() = Biometric.forget(context)
+
+    /** Opens the vault with the account key the biometric cipher unwrapped. */
+    fun unlockWithBiometric(cipher: javax.crypto.Cipher) {
+        val cur = _screen.value as? Screen.Locked ?: return
+        val bytes = runCatching { Biometric.open(context, cipher) }.getOrNull()
+        if (bytes == null) { _screen.value = cur.copy(error = "Couldn't unlock with biometrics. Use your master password."); return }
+        val userKey = WardenCrypto.SymmetricKey.of(bytes); bytes.fill(0)
+        scope.launch {
+            val cached = store.read(SYNC)?.let { runCatching { VaultReader.parse(String(it)) }.getOrNull() }
+            // The saved key must still open this account's private key; it doesn't after a master password change.
+            val priv = cached?.optJSONObject("profile")?.let { it.str("privateKey") }
+            if (priv != null && runCatching { WardenCrypto.decrypt(WardenCrypto.EncString.parse(priv), userKey).fill(0) }.isFailure) {
+                userKey.wipe(); Biometric.forget(context)
+                _screen.value = cur.copy(error = "Your account key changed. Unlock with your master password.")
+                return@launch
+            }
+            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong("lastSync", 0) else 0)
+            sync()
+        }
+    }
+
     val account: Pair<String, String>? get() = session?.let { it.email to it.serverUrl }
 
     // ----- locking and signing out -----
@@ -266,13 +370,14 @@ class Warden(private val context: Context) {
         val s = session ?: return
         if (_screen.value !is Screen.Unlocked) return
         syncJob?.cancel()
-        keys?.wipe(); keys = null
+        keys?.wipe(); keys = null; rawSync = null
         _screen.value = Screen.Locked(s.email, s.serverUrl)
     }
 
     fun signOut() {
         syncJob?.cancel()
-        keys?.wipe(); keys = null
+        keys?.wipe(); keys = null; rawSync = null
+        Biometric.forget(context)
         val s = session
         store.clear()
         session = null
@@ -281,7 +386,8 @@ class Warden(private val context: Context) {
 
     private fun signOutToSignIn(message: String) {
         val s = session
-        keys?.wipe(); keys = null
+        keys?.wipe(); keys = null; rawSync = null
+        Biometric.forget(context)
         store.delete(SYNC)
         session = s?.copy(accessToken = null, refreshToken = null, protectedUserKey = null)?.also(::saveSession)
         _screen.value = Screen.SignIn(s?.serverUrl ?: "", s?.email ?: "", error = message)

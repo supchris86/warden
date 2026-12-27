@@ -33,7 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
@@ -53,6 +58,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +71,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -91,10 +98,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.williamsfyi.warden.Screen
 import com.williamsfyi.warden.SecretClipboard
 import com.williamsfyi.warden.Warden
 import com.williamsfyi.warden.crypto.Totp
+import com.williamsfyi.warden.vault.ItemDraft
 import com.williamsfyi.warden.vault.ItemType
 import com.williamsfyi.warden.vault.Vault
 import com.williamsfyi.warden.vault.VaultItem
@@ -105,6 +114,8 @@ private sealed class Page {
     data object List : Page()
     data class Item(val id: String) : Page()
     data object Settings : Page()
+    data class Edit(val draft: ItemDraft, val back: String?) : Page()
+    data object Generator : Page()
 }
 
 /** The unlocked vault: the list, an item, and Settings. */
@@ -115,9 +126,14 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked) {
     var filter by rememberSaveable { mutableStateOf("all") }
     BackHandler(enabled = page != Page.List) { page = Page.List }
     when (val p = page) {
-        Page.List -> VaultList(warden, s, query, { query = it }, filter, { filter = it }, onOpen = { page = Page.Item(it) }, onSettings = { page = Page.Settings })
-        is Page.Item -> s.vault.item(p.id)?.let { ItemScreen(warden, s.vault, it) { page = Page.List } } ?: run { page = Page.List }
+        Page.List -> VaultList(warden, s, query, { query = it }, filter, { filter = it }, onOpen = { page = Page.Item(it) },
+            onSettings = { page = Page.Settings }, onGenerator = { page = Page.Generator },
+            onNew = { type -> page = Page.Edit(ItemDraft(type = type, folderId = filter.removePrefix("folder:").takeIf { filter.startsWith("folder:") && it.isNotEmpty() },
+                favorite = filter == "favorites"), null) })
+        is Page.Item -> s.vault.item(p.id)?.let { ItemScreen(warden, s.vault, it, onEdit = { page = Page.Edit(ItemDraft.of(it), it.id) }) { page = Page.List } } ?: run { page = Page.List }
         Page.Settings -> SettingsScreen(warden, s) { page = Page.List }
+        is Page.Edit -> EditScreen(warden, s.vault, p.draft) { id -> page = if (id != null) Page.Item(id) else Page.List }
+        Page.Generator -> GeneratorScreen(warden, onBack = { page = Page.List })
     }
 }
 
@@ -145,7 +161,7 @@ private fun search(item: VaultItem, q: String): Boolean {
 @Composable
 private fun VaultList(
     warden: Warden, s: Screen.Unlocked, query: String, onQuery: (String) -> Unit, filter: String, onFilter: (String) -> Unit,
-    onOpen: (String) -> Unit, onSettings: () -> Unit,
+    onOpen: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit, onNew: (ItemType) -> Unit,
 ) {
     val vault = s.vault
     val shown = remember(vault, query, filter) { vault.items.filter { !it.deleted && matches(it, filter) && search(it, query) } }
@@ -163,6 +179,7 @@ private fun VaultList(
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                         modifier = Modifier.weight(1f),
                     )
+                    IconButton(onClick = onGenerator) { Icon(Icons.Rounded.Password, "Generator") }
                     IconButton(onClick = { warden.lock() }) { Icon(Icons.Rounded.Lock, "Lock") }
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 }
@@ -185,6 +202,17 @@ private fun VaultList(
                 s.notice?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 16.dp, vertical = 8.dp))
+                }
+            }
+        },
+        floatingActionButton = {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                ExtendedFloatingActionButton(onClick = { menu = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New item") })
+                DropdownMenu(menu, { menu = false }) {
+                    ItemType.entries.forEach { t ->
+                        DropdownMenuItem(text = { Text(t.label) }, leadingIcon = { Icon(typeStyle(t).first, null) }, onClick = { menu = false; onNew(t) })
+                    }
                 }
             }
         },
@@ -249,7 +277,7 @@ private fun ItemRow(item: VaultItem, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onBack: () -> Unit) {
+private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var unlocked by remember(item.id) { mutableStateOf(!item.reprompt) }
     var askPassword by remember { mutableStateOf(false) }
@@ -260,7 +288,8 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onBack: ()
     }
     Scaffold(topBar = {
         TopAppBar(title = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } })
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+            actions = { if (item.canEdit && item.problems == 0) IconButton(onClick = { if (unlocked) onEdit() else askPassword = true }) { Icon(Icons.Rounded.Edit, "Edit") } })
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
@@ -284,7 +313,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onBack: ()
                         l.username?.takeIf { it.isNotEmpty() }?.let { FieldRow("Username", it, onCopy = { copy("Username", it, false) }) }
                         l.password?.takeIf { it.isNotEmpty() }?.let { SecretRow("Password", it, unlocked, onReveal = { askPassword = true }, onCopy = { copy("Password", it, true) }) }
                         l.totp?.let { Totp.parse(it) }?.let { spec -> TotpRow(spec) { code -> copy("Verification code", code, true) } }
-                        if (l.passkeys > 0) FieldRow("Passkey", "Saved (passkeys in Warden come later)")
+                        if (l.passkeys > 0) FieldRow("Passkey", if (l.passkeys == 1) "Saved" else "${l.passkeys} saved")
                     }
                 }
                 if (l.uris.isNotEmpty()) item {
@@ -445,6 +474,12 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
     var confirmSignOut by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val account = warden.account
+    val bioAvailable = remember { com.williamsfyi.warden.Biometric.available(context) }
+    var bio by remember { mutableStateOf(warden.biometricEnabled) }
+    var autofillOn by remember { mutableStateOf(Integrations.autofillEnabled(context)) }
+    LifecycleResumeEffect(Unit) { autofillOn = Integrations.autofillEnabled(context); onPauseOrDispose { } }
+    val activity = context as? androidx.fragment.app.FragmentActivity
+    fun enableBio() { if (activity != null) BiometricPrompts.enable(activity, warden) { bio = it } }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } })
     }) { pad ->
@@ -457,7 +492,19 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
             Section(title = "Security") {
                 SettingRow("Lock after", lockLabel(lock), Icons.Rounded.Lock) { lockPicker = true }
                 SettingRow("Clear copied passwords after", clipLabel(clip), Icons.Rounded.ContentCopy) { clipPicker = true }
+                if (bioAvailable) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SettingRow("Unlock with biometrics", if (bio) "Fingerprint or face, instead of your master password" else "Off", Icons.Rounded.Fingerprint) {
+                        if (bio) { warden.disableBiometric(); bio = false } else enableBio()
+                    } }
+                    Switch(bio, { on -> if (on) enableBio() else { warden.disableBiometric(); bio = false } }, Modifier.padding(end = 16.dp))
+                }
                 SettingRow("Lock now", "Wipes your keys from memory", Icons.Rounded.Lock) { warden.lock() }
+            }
+            Section(title = "Filling in") {
+                SettingRow("Autofill", if (autofillOn) "Warden fills in passwords in apps and browsers" else "Off. Tap to choose Warden as your autofill service",
+                    Icons.Rounded.AutoAwesome) { Integrations.openAutofillSettings(context) }
+                if (android.os.Build.VERSION.SDK_INT >= 34) SettingRow("Passkeys and passwords",
+                    "Turn Warden on under Passwords, passkeys & accounts", Icons.Rounded.Key) { Integrations.openCredentialSettings(context) }
             }
             Section(title = "About") {
                 FieldRow("Warden", "Version ${warden.appVersion}")
@@ -513,3 +560,10 @@ private fun Picker(title: String, options: List<Int>, current: Int, label: (Int)
 
 @Suppress("unused")
 private val divider: @Composable () -> Unit = { HorizontalDivider() }
+
+/** "Enter your master password" for items that ask for it (also used by autofill). */
+@Composable
+fun MasterPasswordDialog(onDone: (Boolean) -> Unit) {
+    val warden = (LocalContext.current.applicationContext as com.williamsfyi.warden.WardenApp).warden
+    RepromptDialog(warden, onDone)
+}

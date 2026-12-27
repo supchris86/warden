@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Warden</string>
+    <string name="passkeys_subtitle">Passkeys in your Vaultwarden vault</string>
+    <string name="autofill_label">Warden</string>
 </resources>

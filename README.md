@@ -8,22 +8,38 @@ Warden is written in Kotlin with Jetpack Compose (Material 3). Its look follows 
 > Warden is an independent project. It isn't made by, endorsed by, or affiliated with Bitwarden, Inc. or the
 > Vaultwarden project.
 
-## What 0.1 does
+## What it does
 
 - Connects to any Vaultwarden (or Bitwarden-compatible) server over HTTPS.
-- Signs in with your master password, with two-step login by authenticator app or email code, and "remember this phone".
-- Unlocks with your master password and locks itself again after a time you choose (immediately, 1 minute up to 1 hour,
-  or when Warden closes).
+  - If the phone's DNS can't find a Tailscale (`*.ts.net`) address, Warden asks Tailscale's resolver directly.
+- Signs in with your master password.
+  - Two-step login works with an authenticator app or an email code.
+  - "Remember this phone" skips the code next time.
+- Unlocks with your master password, or with a fingerprint or face.
+  - The biometric key is in the Android Keystore and stops working if a new fingerprint or face is added.
+- Locks itself after a time you choose.
 - Shows your vault: search, favorites, filters by type, folders and organizations, and pull to refresh.
 - Shows each item in full:
-  - Logins with live 2FA (TOTP) codes, including Steam codes.
-  - Cards, identities, SSH keys, secure notes, custom fields and password history.
+  - Logins with live 2FA codes.
+  - Cards, identities, SSH keys, notes, custom fields, password history and passkeys.
+- **Adds, edits and deletes items.**
+  - Logins, cards, identities, notes and SSH keys can all be changed.
+  - Folders and custom fields can be added.
+  - Edits keep what Warden doesn't show (passkeys, attachments, URI match rules).
+  - A changed password goes into the password history.
+- **Password generator** for random passwords and passphrases. The passphrase words come from the EFF's large
+  wordlist, which is licensed CC BY 3.0 US.
+- **Autofill** in apps and browsers.
+  - Matching logins are offered right away; "Unlock Warden" is offered while it's locked.
+  - "Search Warden" lets you pick any other login.
+  - New or changed sign-ins can be saved.
+- **Passkeys** (Android 14 and later), through Credential Manager.
+  - Passkeys are made and used in the same format as Bitwarden's apps, so they work there too.
+  - A browser must be on Google's list of privileged browsers.
+  - An app must be listed in the site's Digital Asset Links file.
 - Copies values with one tap. Passwords are marked sensitive and cleared from the clipboard after a set time.
-- Honours "master password re-prompt" on items.
-- Blocks screenshots and the recent-apps preview.
+- Blocks screenshots.
 - Doesn't back up its data.
-
-Coming later: biometric unlock, adding and editing items, autofill, passkeys, Send and a password generator.
 
 ## How it works
 

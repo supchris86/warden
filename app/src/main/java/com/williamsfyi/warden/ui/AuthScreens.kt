@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -37,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +62,8 @@ import com.williamsfyi.warden.Warden
 
 @Composable
 fun WardenRoot(warden: Warden, screen: Screen) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    // A Surface (not a plain background) so text picks up the theme's on-surface colour: white in dark mode.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { Box(Modifier.fillMaxSize()) {
         when (screen) {
             Screen.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             is Screen.SignIn -> SignInScreen(warden, screen)
@@ -68,7 +71,7 @@ fun WardenRoot(warden: Warden, screen: Screen) {
             is Screen.Locked -> LockScreen(warden, screen)
             is Screen.Unlocked -> VaultScreens(warden, screen)
         }
-    }
+    } }
 }
 
 @Composable
@@ -198,6 +201,13 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
     var password by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
     val go = { warden.unlock(password); Unit }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? androidx.fragment.app.FragmentActivity
+    var bio by remember { mutableStateOf(warden.biometricEnabled) }
+    // Ask for a fingerprint or face straight away when biometric unlock is on.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (bio && activity != null && s.error == null) bio = BiometricPrompts.unlock(activity, warden)
+    }
     AuthFrame {
         Spacer(Modifier.height(56.dp))
         WardenMark(88)
@@ -208,6 +218,13 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
         PasswordField(password, { password = it }, "Master password", go)
         Spacer(Modifier.height(16.dp))
         BusyButton("Unlock", s.busy, go)
+        if (bio && activity != null) {
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.material3.OutlinedButton(onClick = { bio = BiometricPrompts.unlock(activity, warden) },
+                modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Rounded.Fingerprint, null); Spacer(Modifier.size(8.dp)); Text("Unlock with biometrics")
+            }
+        }
         ErrorText(s.error)
         Spacer(Modifier.height(24.dp))
         TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") }

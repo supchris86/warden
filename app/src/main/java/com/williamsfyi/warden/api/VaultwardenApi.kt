@@ -107,6 +107,30 @@ class VaultwardenApi(
         }
     }
 
+    /** Saves a new personal item, or changes an item; the server answers with the item as it now stands. */
+    fun saveCipher(accessToken: String, id: String?, request: JSONObject): String {
+        val body = request.toString().toRequestBody(JSON)
+        val b = Request.Builder().header("Authorization", "Bearer $accessToken")
+        if (id == null) b.url("$base/api/ciphers").post(body) else b.url("$base/api/ciphers/$id").put(body)
+        return text(call(b), "Couldn't save the item")
+    }
+
+    /** Moves an item to the trash (it can be restored from the web vault for 30 days). */
+    fun trashCipher(accessToken: String, id: String) {
+        text(call(Request.Builder().url("$base/api/ciphers/$id/delete").put(ByteArray(0).toRequestBody(null))
+            .header("Authorization", "Bearer $accessToken")), "Couldn't delete the item")
+    }
+
+    fun createFolder(accessToken: String, encryptedName: String): String =
+        text(call(Request.Builder().url("$base/api/folders").post(JSONObject().put("name", encryptedName).toString().toRequestBody(JSON))
+            .header("Authorization", "Bearer $accessToken")), "Couldn't make the folder")
+
+    private fun text(res: Response, what: String): String = res.use {
+        val t = it.body?.string().orEmpty()
+        if (!it.isSuccessful) throw ApiException(errorMessage(t)?.let { m -> "$what: $m" } ?: "$what (the server answered ${it.code})", it.code)
+        t
+    }
+
     private fun call(builder: Request.Builder): Response {
         val req = builder
             .header("Accept", "application/json")
@@ -149,6 +173,7 @@ class VaultwardenApi(
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false)
+            .dns(TailscaleDns)
             .build()
 
         /** "vault.example.com/" -> "https://vault.example.com". Plain http isn't allowed (Android blocks it too). */
@@ -178,7 +203,7 @@ class VaultwardenApi(
         }
 
         fun networkMessage(e: IOException): String = when (e) {
-            is java.net.UnknownHostException -> "Couldn't find that server. Check the address, and that Tailscale or your VPN is on if it needs one."
+            is java.net.UnknownHostException -> "Couldn't find that server. Check the address. If it's on Tailscale, make sure Tailscale is connected on this phone and that Warden isn't excluded from it (Tailscale app, Settings, Excluded apps)."
             is javax.net.ssl.SSLException -> "The server's HTTPS certificate wasn't trusted."
             is java.net.SocketTimeoutException -> "The server took too long to answer."
             is java.net.ConnectException -> "Couldn't connect to the server."

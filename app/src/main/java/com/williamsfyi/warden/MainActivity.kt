@@ -6,7 +6,7 @@ package com.williamsfyi.warden
 
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
@@ -14,7 +14,7 @@ import androidx.compose.runtime.getValue
 import com.williamsfyi.warden.ui.WardenRoot
 import com.williamsfyi.warden.ui.WardenTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // No screenshots, screen recordings or previews in Recents of the vault.
