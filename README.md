@@ -1,92 +1,170 @@
-# Warden
+<p align="center"><img src="docs/icon.png" width="128" alt="Warden icon"></p>
 
-A clean, native Android app for your own [Vaultwarden](https://github.com/dani-garcia/vaultwarden) server.
+<h1 align="center">Warden</h1>
 
-Warden is written in Kotlin with Jetpack Compose (Material 3). Its look follows the
-[rendiwijiatmoko/Vaultwarden](https://github.com/rendiwijiatmoko/Vaultwarden) SwiftUI client.
+<p align="center">A native Android app for your own <a href="https://github.com/dani-garcia/vaultwarden">Vaultwarden</a> server.</p>
 
-> Warden is an independent project. It isn't made by, endorsed by, or affiliated with Bitwarden, Inc. or the
-> Vaultwarden project.
+Warden is a password manager for people who run their own Vaultwarden. It's written in Kotlin with Jetpack Compose and set in the Geist font. It talks only to your server, and everything stays encrypted on the phone until you unlock it.
 
-## What it does
+> Warden is an independent project. It isn't made by, endorsed by, or affiliated with Bitwarden, Inc. or the Vaultwarden project.
 
-- Connects to any Vaultwarden (or Bitwarden-compatible) server over HTTPS.
-  - If the phone's DNS can't find a Tailscale (`*.ts.net`) address, Warden asks Tailscale's resolver directly.
-- Signs in with your master password.
-  - Two-step login works with an authenticator app or an email code.
-  - "Remember this phone" skips the code next time.
-- Unlocks with your master password, or with a fingerprint or face.
-  - The biometric key is in the Android Keystore and stops working if a new fingerprint or face is added.
-- Locks itself after a time you choose.
-- Shows your vault: search, favorites, filters by type, folders and organizations, and pull to refresh.
-- Shows each item in full:
-  - Logins with live 2FA codes.
-  - Cards, identities, SSH keys, notes, custom fields, password history and passkeys.
-- **Adds, edits and deletes items.**
-  - Logins, cards, identities, notes and SSH keys can all be changed.
-  - Folders and custom fields can be added.
-  - Edits keep what Warden doesn't show (passkeys, attachments, URI match rules).
+## Contents
+
+- [Features](#features)
+- [Getting started](#getting-started)
+- [Self-hosting over Tailscale](#self-hosting-over-tailscale)
+- [How Warden keeps your vault safe](#how-warden-keeps-your-vault-safe)
+- [Autofill and passkeys](#autofill-and-passkeys)
+- [Building](#building)
+- [Project layout](#project-layout)
+- [Version history](#version-history)
+- [Credits and licences](#credits-and-licences)
+
+## Features
+
+**Your vault**
+- **Home screen**:
+  - Quick cards copy a password or a live 2-step code with one tap.
+  - Favorites, Recently used and Recently changed sections fold open and closed.
+  - Categories, folders, collections and tools follow below.
+- **Search**: a slim search bar that looks through names, usernames, websites, notes, cards and identities.
+- **Item types**: logins, secure notes, cards, identities and SSH keys. Items keep their custom fields, password history and passkeys.
+- **2-step codes**: live codes (standard and Steam) with a countdown, plus a Verification codes list with all of them.
+- **Website icons** from your own server's icon service. You can turn them off.
+- **Organizations and collections**: filter by either. Items you may only view can't be edited.
+
+**Changing things**
+- **Add, edit, clone and delete** items.
+  - An edit starts from the item exactly as the server sent it. Anything Warden doesn't show (passkeys, attachments, URI match rules, linked fields, the item's own key) stays as it was.
   - A changed password goes into the password history.
-- **Password generator** for random passwords and passphrases. The passphrase words come from the EFF's large
-  wordlist, which is licensed CC BY 3.0 US.
-- **Autofill** in apps and browsers.
-  - Matching logins are offered right away; "Unlock Warden" is offered while it's locked.
-  - "Search Warden" lets you pick any other login.
-  - New or changed sign-ins can be saved.
-- **Passkeys** (Android 14 and later), through Credential Manager.
-  - Passkeys are made and used in the same format as Bitwarden's apps, so they work there too.
-  - A browser must be on Google's list of privileged browsers.
-  - An app must be listed in the site's Digital Asset Links file.
-- A Home screen: quick cards that copy a password or live 2FA code in one tap, folding Favorites / Recently used /
-  Recently changed sections, then categories, folders and tools. Set in Geist.
-- Slim search bar; website icons from your server's icon service.
-- Verification codes view with every login's live 2FA code.
-- Trash: restore items, or delete them for good.
-- Clone items; rename and delete folders; filter by collection.
-- **Send**: share text by link; the link holds the key, and the Send deletes itself after a set time or number of views.
-- **Password health**: weak and reused passwords, and exposed ones via Have I Been Pwned (k-anonymity: only 5 characters
-  of a SHA-1 hash leave the phone).
-- Username generator (random word, plus addressing, catch-all) and generator history.
-- Scan an authenticator QR code with the camera (ZXing).
-- Account fingerprint phrase in Settings; optional screenshots.
-- Copies values with one tap. Passwords are marked sensitive and cleared from the clipboard after a set time.
-- Blocks screenshots.
-- Doesn't back up its data.
+- **Trash**: restore items, or delete them for good.
+- **Folders**: create, rename and delete them.
+- **QR codes**: scan one to add an authenticator key.
 
-## How it works
+**Tools**
+- **Generator**:
+  - Passwords and passphrases. Passphrases use the EFF large wordlist.
+  - Usernames: a random word, plus addressing (you+site@...), or a catch-all domain.
+  - A history of what it made, sealed on the phone.
+- **Send**: share text by link.
+  - It's encrypted on the phone, and the key is only in the link.
+  - It deletes itself after a set time or number of views, and can have a password.
+- **Password health**: weak, reused and exposed passwords.
+  - Exposed passwords are checked with Have I Been Pwned. Only the first 5 characters of a SHA-1 hash leave the phone.
+- **Fingerprint phrase**: the five-word phrase to compare with the web vault's.
 
-Warden implements the Bitwarden client protocol itself, using the platform's Java crypto plus Bouncy Castle:
+**Security**
+- **Unlocking**: biometric unlock (Android Keystore), and auto-lock after a time you choose.
+- **Master password re-prompt** for items marked to ask for it.
+- **Clipboard**: copied passwords are marked sensitive and cleared after a set time.
+- **Screenshots** are blocked unless you allow them. Nothing is backed up.
+- **Autofill** in apps and browsers. **Passkeys** through Credential Manager (Android 14 and later).
 
-- **Master key:** PBKDF2-SHA256 or Argon2id.
-- **Key stretching:** HKDF.
-- **Encryption:** AES-256-CBC with HMAC-SHA256 (EncString type 2).
-- **Organisation keys:** RSA-OAEP.
-- **Item keys:** per-item keys are supported.
+## Getting started
 
-The Bitwarden SDK is not used, so the app stays GPL-3.0 throughout.
+1. Install Warden. Each `build-v<version>` release has the APK and the Play bundle.
+2. Enter your server's https address, such as `https://vault.example.com` or `https://<machine>.<tailnet>.ts.net:8443`. A pasted web-vault address (ending in `/#/login`) works too.
+3. Sign in with your email and master password.
+   - If your account has two-step login, enter the code from your authenticator app or from email.
+   - Tick **Remember this phone** to skip the code next time.
+4. In Settings:
+   - Turn on **Unlock with biometrics**.
+   - Choose Warden for **Autofill**.
+   - On Android 14+, turn Warden on under **Passwords, passkeys & accounts**.
 
-On the phone, the session and the encrypted vault are stored in files encrypted with a key held in the Android
-Keystore. The vault stays encrypted at rest; it is decrypted in memory only while Warden is unlocked.
+## Self-hosting over Tailscale
 
-## Build
+- **Warden must be in the tunnel.** Check the mode of Tailscale's **App split tunneling**:
+  - In "exclude" mode, Warden must be unticked.
+  - In "only allow" mode, Warden must be ticked.
+
+  Reconnect Tailscale after changing it. Apps outside the tunnel can't look up `*.ts.net` names or reach `100.x` addresses.
+- **Private DNS.** If the phone can't find a `*.ts.net` name (common with Private DNS on), Warden asks Tailscale's resolver at `100.100.100.100` directly.
+- **Advanced → Server's Tailscale IP.** Connects to the IP you enter, without looking up the name. HTTPS still checks the certificate for the real name.
+- **Advanced → Test connection.** Shows each step and what happened:
+  - the phone's DNS
+  - Tailscale's DNS
+  - the connection to each address, and which local address it went out from
+  - an HTTPS request to `/alive`
+
+  A connection that goes out from a 192.168.x.x address means Warden isn't in the tunnel.
+
+## How Warden keeps your vault safe
+
+Warden implements the Bitwarden client protocol itself, with the platform's Java crypto and Bouncy Castle. It doesn't use the Bitwarden SDK, so the whole app is GPL-3.0.
+
+| Step | What happens |
+| --- | --- |
+| Master key | PBKDF2-SHA256 or Argon2id, with your account's settings |
+| Login | Only a hash of the master key is sent; the master password never leaves the phone |
+| Account key | Stretched with HKDF and decrypted on the phone |
+| Items | AES-256-CBC + HMAC-SHA256, with per-item keys where an item has one |
+| Organizations | RSA-OAEP organization keys, opened with your private key |
+| Sends | A random 16-byte secret per Send, stretched with HKDF, only in the link |
+| Passkeys | ES256 (P-256), saved in Bitwarden's format so they also work in Bitwarden's apps |
+
+On the phone:
+- The session and the vault copy are sealed with AES-GCM under a key that stays in the Android Keystore.
+- Decrypted keys exist only in memory while Warden is unlocked, and are wiped when it locks.
+- Biometric unlock uses a second Keystore key. It works only right after a strong biometric check, and adding a new fingerprint or face makes it stop working.
+
+## Autofill and passkeys
+
+**Autofill**
+- While the vault is open, Warden offers matching logins for apps (`androidapp://`) and sites.
+- While it's locked, it offers **Unlock Warden**. **Search Warden** lets you pick any login.
+- When you pick a login with a 2-step key, its code is copied.
+- After you sign in somewhere new, Warden offers to save the login.
+
+**Passkeys** (Android 14+)
+- **Making one**: Warden asks whether to save it in a new login or an existing one.
+- **Using one**: Warden checks it's you first, with a fingerprint, face or screen lock.
+- **Who can use them**:
+  - Browsers must be on Google's privileged-browser list. Warden downloads it and refreshes it daily.
+  - Apps must be listed in the site's `/.well-known/assetlinks.json`.
+
+## Building
 
 You need JDK 25 and the Android SDK with platform 37.2.
 
 ```
 ./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease
 ```
 
-CI (`.github/workflows/android.yml`) runs the tests and builds the debug APK, the release APK and the Play bundle on
-every push. It attaches them to a draft release named `build-v<version>`. Release builds are signed outside CI.
+CI runs the tests and builds the debug APK, the release APK and the Play bundle on every push. They're attached to a draft release named `build-v<version>`, and release builds are signed outside CI. The crypto tests use vectors made independently by `tools/make-vectors.py`.
 
-The crypto tests use vectors generated by `tools/make-vectors.py`, with the Python `cryptography` and `argon2-cffi`
-libraries.
+## Project layout
 
-## Fonts
+```
+app/src/main/java/com/williamsfyi/warden/
+  Warden.kt     app state: session, keys, screens, saving, syncing
+  Biometric.kt  biometric key wrapping
+  api/          Vaultwarden API, Tailscale DNS fallback, connection test
+  crypto/       KDFs, EncStrings, RSA, HKDF, TOTP
+  vault/        reading and writing items, generator, health, fingerprint
+  store/        Keystore-sealed files
+  autofill/     autofill service and its unlock / picker screen
+  passkey/      Credential Manager provider, WebAuthn, origin checks
+  ui/           Compose screens
+```
 
-Warden uses [Geist](https://vercel.com/font) by Vercel, under the SIL Open Font License 1.1 (`app/src/main/assets/GEIST_LICENSE.txt`).
+## Version history
 
-## Licence
+| Version | Highlights |
+| --- | --- |
+| 0.4.1 | New shield-and-padlock icon; full write-up |
+| 0.4.0 | Home screen in Geist with quick cards and folding sections; Warden's own colours |
+| 0.3.0 | Slim search, icons, verification codes, trash, clone, folders, collections, Send, password health, username generator, history, QR scan, fingerprint |
+| 0.2.2 | Test connection |
+| 0.2.1 | Tailscale DNS fix; optional server IP |
+| 0.2.0 | Biometric unlock, editing, generator, autofill, passkeys |
+| 0.1.0 | Sign in with 2-step, unlock, browse, view, auto-lock |
 
-GPL-3.0. See [LICENSE](LICENSE).
+## Credits and licences
+
+- **Warden**: GPL-3.0 (see [LICENSE](LICENSE)).
+- **Geist** by Vercel: SIL Open Font License 1.1 (`app/src/main/assets/GEIST_LICENSE.txt`).
+- **EFF large wordlist**: CC BY 3.0 US.
+- **ZXing core**: Apache 2.0.
+- **Bouncy Castle**: MIT-style. **OkHttp**, **AndroidX**, **Compose**: Apache 2.0.

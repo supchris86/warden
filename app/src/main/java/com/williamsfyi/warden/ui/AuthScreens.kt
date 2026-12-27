@@ -87,10 +87,9 @@ private fun AuthFrame(content: @Composable () -> Unit) {
 
 @Composable
 fun WardenMark(size: Int = 72) {
-    Box(
-        Modifier.size(size.dp).background(WardenCyan.copy(alpha = 0.16f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.GppGood, null, tint = WardenCyan, modifier = Modifier.size((size * 0.45).dp)) }
+    // Warden's shield-and-padlock icon.
+    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.williamsfyi.warden.R.drawable.warden_mark), null,
+        modifier = Modifier.size(size.dp))
 }
 
 @Composable
