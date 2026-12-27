@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -72,12 +73,17 @@ fun EditScreen(warden: Warden, vault: Vault, start: ItemDraft, onDone: (String?)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var generator by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val isNew = start.id == null
 
+    if (scanning) {
+        QrScanner(onResult = { text -> d = d.copy(totp = text); scanning = false }, onCancel = { scanning = false })
+        return
+    }
     if (generator) {
         BackHandler { generator = false }
         GeneratorScreen(warden, onBack = { generator = false }, onUse = { d = d.copy(password = it); generator = false })
@@ -118,7 +124,10 @@ fun EditScreen(warden: Warden, vault: Vault, start: ItemDraft, onDone: (String?)
                     SecretField("Password", d.password, trailingExtra = {
                         IconButton(onClick = { generator = true }) { Icon(Icons.Rounded.Password, "Generate a password") }
                     }) { d = d.copy(password = it) }
-                    Field("Authenticator key (TOTP)", d.totp, mono = true) { d = d.copy(totp = it) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { Field("Authenticator key (TOTP)", d.totp, mono = true) { d = d.copy(totp = it) } }
+                        IconButton(onClick = { scanning = true }) { Icon(Icons.Rounded.QrCodeScanner, "Scan a QR code") }
+                    }
                     d.uris.forEachIndexed { i, u ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(u, { v -> d = d.copy(uris = d.uris.toMutableList().also { it[i] = v }) },

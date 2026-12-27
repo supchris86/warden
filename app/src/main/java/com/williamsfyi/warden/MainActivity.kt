@@ -17,8 +17,7 @@ import com.williamsfyi.warden.ui.WardenTheme
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // No screenshots, screen recordings or previews in Recents of the vault.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        applySecure(this)
         enableEdgeToEdge()
         val warden = (application as WardenApp).warden
         setContent {
@@ -26,6 +25,15 @@ class MainActivity : FragmentActivity() {
                 val screen by warden.screen.collectAsState()
                 WardenRoot(warden, screen)
             }
+        }
+    }
+
+    companion object {
+        /** No screenshots, screen recordings or previews in Recents, unless allowed in Settings. */
+        fun applySecure(activity: android.app.Activity) {
+            val allow = (activity.application as WardenApp).warden.allowScreenshots
+            if (allow) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else activity.window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }

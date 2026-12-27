@@ -125,6 +125,25 @@ class VaultwardenApi(
         text(call(Request.Builder().url("$base/api/folders").post(JSONObject().put("name", encryptedName).toString().toRequestBody(JSON))
             .header("Authorization", "Bearer $accessToken")), "Couldn't make the folder")
 
+    private fun authed(path: String, token: String) = Request.Builder().url("$base$path").header("Authorization", "Bearer $token")
+    private val empty get() = ByteArray(0).toRequestBody(null)
+
+    /** Takes an item out of the trash. */
+    fun restoreCipher(token: String, id: String): String = text(call(authed("/api/ciphers/$id/restore", token).put(empty)), "Couldn't restore the item")
+
+    /** Deletes an item for good (from the trash). */
+    fun deleteCipher(token: String, id: String) { text(call(authed("/api/ciphers/$id", token).delete()), "Couldn't delete the item") }
+
+    fun renameFolder(token: String, id: String, encryptedName: String): String =
+        text(call(authed("/api/folders/$id", token).put(JSONObject().put("name", encryptedName).toString().toRequestBody(JSON))), "Couldn't rename the folder")
+
+    fun deleteFolder(token: String, id: String) { text(call(authed("/api/folders/$id", token).delete()), "Couldn't delete the folder") }
+
+    fun createSend(token: String, body: JSONObject): String =
+        text(call(authed("/api/sends", token).post(body.toString().toRequestBody(JSON))), "Couldn't make the Send")
+
+    fun deleteSend(token: String, id: String) { text(call(authed("/api/sends/$id", token).delete()), "Couldn't delete the Send") }
+
     private fun text(res: Response, what: String): String = res.use {
         val t = it.body?.string().orEmpty()
         if (!it.isSuccessful) throw ApiException(errorMessage(t)?.let { m -> "$what: $m" } ?: "$what (the server answered ${it.code})", it.code)

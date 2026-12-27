@@ -50,6 +50,7 @@ data class VaultItem(
     val attachments: Int = 0,
     /** False for an organization item this account may only view. */
     val canEdit: Boolean = true,
+    val collectionIds: List<String> = emptyList(),
     /** Passkeys saved on this login (still encrypted; Warden decrypts one only to use it). */
     val passkeys: List<org.json.JSONObject> = emptyList(),
     /** Fields that couldn't be decrypted (a damaged value or a key this device doesn't have). */
@@ -68,8 +69,21 @@ data class VaultItem(
 
 data class Folder(val id: String, val name: String)
 data class Organization(val id: String, val name: String)
+data class Collection(val id: String, val organizationId: String, val name: String)
 
-class Vault(val items: List<VaultItem>, val folders: List<Folder>, val organizations: List<Organization>, val email: String, val name: String?) {
+/** A text Send: a note shared by link that deletes itself. */
+data class Send(
+    val id: String, val accessId: String, val name: String, val text: String?, val notes: String?, val keyMaterial: ByteArray?,
+    val hidden: Boolean, val disabled: Boolean, val hasPassword: Boolean, val accessCount: Int, val maxAccessCount: Int?,
+    val deletionDate: String?, val expirationDate: String?, val isFile: Boolean,
+)
+
+class Vault(
+    val items: List<VaultItem>, val folders: List<Folder>, val organizations: List<Organization>, val email: String, val name: String?,
+    val collections: List<Collection> = emptyList(), val sends: List<Send> = emptyList(),
+    /** For the fingerprint phrase. */
+    val userId: String? = null, val publicKey: ByteArray? = null,
+) {
     fun item(id: String) = items.firstOrNull { it.id == id }
 }
 
@@ -134,7 +148,39 @@ object VaultReader {
             val a = sync.optJSONArray("ciphers")
             if (a != null) for (i in 0 until a.length()) a.optJSONObject(i)?.let { c -> item(c, keys)?.let(::add) }
         }.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
-        return Vault(items, folders, orgs, profile?.str("email") ?: "", profile?.str("name"))
+        val collections = buildList {
+            val a = sync.optJSONArray("collections")
+            if (a != null) for (i in 0 until a.length()) {
+                val c = a.optJSONObject(i) ?: continue
+                val id = c.str("id") ?: continue
+                val org = c.str("organizationId") ?: continue
+                val k = keys.orgs[org] ?: continue
+                add(Collection(id, org, c.str("name")?.let { runCatching { WardenCrypto.decryptString(it, k) }.getOrNull() } ?: "Collection"))
+            }
+        }.sortedBy { it.name.lowercase() }
+        val sends = buildList {
+            val a = sync.optJSONArray("sends")
+            if (a != null) for (i in 0 until a.length()) a.optJSONObject(i)?.let { o -> send(o, keys.user)?.let(::add) }
+        }.sortedBy { it.name.lowercase() }
+        val publicKey = runCatching {
+            val der = WardenCrypto.decrypt(EncString.parse(profile!!.str("privateKey")!!), keys.user)
+            val priv = java.security.KeyFactory.getInstance("RSA").generatePrivate(java.security.spec.PKCS8EncodedKeySpec(der)) as java.security.interfaces.RSAPrivateCrtKey
+            der.fill(0)
+            java.security.KeyFactory.getInstance("RSA").generatePublic(java.security.spec.RSAPublicKeySpec(priv.modulus, priv.publicExponent)).encoded
+        }.getOrNull()
+        return Vault(items, folders, orgs, profile?.str("email") ?: "", profile?.str("name"), collections, sends, profile?.str("id"), publicKey)
+    }
+
+    fun send(o: JSONObject, user: SymmetricKey): Send? {
+        val id = o.str("id") ?: return null
+        val material = o.str("key")?.let { runCatching { WardenCrypto.decrypt(EncString.parse(it), user) }.getOrNull() }
+        val key = material?.let { WardenCrypto.sendKey(it) }
+        fun d(s: String?) = if (s == null || key == null) null else runCatching { WardenCrypto.decryptString(s, key) }.getOrNull()
+        val text = o.optJSONObject("text")
+        return Send(id, o.str("accessId") ?: "", d(o.str("name")) ?: "(Send)", d(text?.str("text")), d(o.str("notes")), material,
+            text?.optBoolean("hidden", false) ?: false, o.optBoolean("disabled", false), o.str("password") != null,
+            o.optInt("accessCount", 0), if (o.isNull("maxAccessCount")) null else o.optInt("maxAccessCount"),
+            o.str("deletionDate"), o.str("expirationDate"), o.optInt("type", 0) == 1).also { key?.wipe() }
     }
 
     fun item(c: JSONObject, keys: Keyring): VaultItem? {
@@ -185,6 +231,7 @@ object VaultReader {
             login = login, card = card, identity = identity, sshKey = ssh, fields = fields, passwordHistory = history,
             attachments = c.optJSONArray("attachments")?.length() ?: 0, problems = problems,
             canEdit = c.optBoolean("edit", true),
+            collectionIds = c.optJSONArray("collectionIds")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
             passkeys = c.optJSONObject("login")?.optJSONArray("fido2Credentials")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList(),
         ).also { if (key !== outer) key.wipe() }
     }

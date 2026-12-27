@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,6 +55,18 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.FolderShared
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -110,12 +123,15 @@ import com.williamsfyi.warden.vault.VaultItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private sealed class Page {
+sealed class Page {
     data object List : Page()
     data class Item(val id: String) : Page()
     data object Settings : Page()
     data class Edit(val draft: ItemDraft, val back: String?) : Page()
     data object Generator : Page()
+    data object Sends : Page()
+    data object Health : Page()
+    data object Folders : Page()
 }
 
 /** The unlocked vault: the list, an item, and Settings. */
@@ -127,13 +143,16 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked) {
     BackHandler(enabled = page != Page.List) { page = Page.List }
     when (val p = page) {
         Page.List -> VaultList(warden, s, query, { query = it }, filter, { filter = it }, onOpen = { page = Page.Item(it) },
-            onSettings = { page = Page.Settings }, onGenerator = { page = Page.Generator },
+            onSettings = { page = Page.Settings }, onGenerator = { page = Page.Generator }, onPage = { page = it },
             onNew = { type -> page = Page.Edit(ItemDraft(type = type, folderId = filter.removePrefix("folder:").takeIf { filter.startsWith("folder:") && it.isNotEmpty() },
                 favorite = filter == "favorites"), null) })
         is Page.Item -> s.vault.item(p.id)?.let { ItemScreen(warden, s.vault, it, onEdit = { page = Page.Edit(ItemDraft.of(it), it.id) }) { page = Page.List } } ?: run { page = Page.List }
         Page.Settings -> SettingsScreen(warden, s) { page = Page.List }
         is Page.Edit -> EditScreen(warden, s.vault, p.draft) { id -> page = if (id != null) Page.Item(id) else Page.List }
         Page.Generator -> GeneratorScreen(warden, onBack = { page = Page.List })
+        Page.Sends -> SendsScreen(warden, s.vault) { page = Page.List }
+        Page.Health -> HealthScreen(warden, s.vault, onOpen = { page = Page.Item(it) }) { page = Page.List }
+        Page.Folders -> FoldersScreen(warden, s.vault) { page = Page.List }
     }
 }
 
@@ -143,6 +162,8 @@ private fun matches(item: VaultItem, filter: String): Boolean = when {
     filter.startsWith("type:") -> item.type.name == filter.removePrefix("type:")
     filter.startsWith("folder:") -> item.folderId == filter.removePrefix("folder:").ifEmpty { null }
     filter.startsWith("org:") -> item.organizationId == filter.removePrefix("org:")
+    filter.startsWith("col:") -> filter.removePrefix("col:") in item.collectionIds
+    filter == "codes" -> item.login?.totp?.let { Totp.parse(it) } != null
     else -> true
 }
 
@@ -161,41 +182,50 @@ private fun search(item: VaultItem, q: String): Boolean {
 @Composable
 private fun VaultList(
     warden: Warden, s: Screen.Unlocked, query: String, onQuery: (String) -> Unit, filter: String, onFilter: (String) -> Unit,
-    onOpen: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit, onNew: (ItemType) -> Unit,
+    onOpen: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit, onNew: (ItemType) -> Unit, onPage: (Page) -> Unit,
 ) {
     val vault = s.vault
-    val shown = remember(vault, query, filter) { vault.items.filter { !it.deleted && matches(it, filter) && search(it, query) } }
+    val shown = remember(vault, query, filter) { vault.items.filter { (it.deleted == (filter == "trash")) && matches(it, filter) && search(it, query) } }
     var folderMenu by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(top = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 28.dp)) {
-                    TextField(
-                        value = query, onValueChange = onQuery, singleLine = true,
-                        placeholder = { Text("Search your vault") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Clear, "Clear") } },
-                        shape = RoundedCornerShape(28.dp),
-                        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                        modifier = Modifier.weight(1f),
-                    )
+            Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
+                // A slim search pill with the generator and a menu beside it.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, end = 0.dp, top = 6.dp)) {
+                    SearchPill(query, onQuery, if (filter == "trash") "Search the trash" else "Search ${vault.items.count { !it.deleted }} items", Modifier.weight(1f))
                     IconButton(onClick = onGenerator) { Icon(Icons.Rounded.Password, "Generator") }
-                    IconButton(onClick = { warden.lock() }) { Icon(Icons.Rounded.Lock, "Lock") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(filter == "all", { onFilter("all") }, label = { Text("All") })
-                    FilterChip(filter == "favorites", { onFilter("favorites") }, label = { Text("Favorites") }, leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(18.dp)) })
-                    ItemType.entries.filter { t -> vault.items.any { it.type == t && !it.deleted } }.forEach { t ->
-                        FilterChip(filter == "type:${t.name}", { onFilter("type:${t.name}") }, label = { Text(plural(t)) })
+                    Box {
+                        IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                        DropdownMenu(more, { more = false }) {
+                            DropdownMenuItem(text = { Text("Verification codes") }, leadingIcon = { Icon(Icons.Rounded.Timer, null) }, onClick = { more = false; onFilter("codes") })
+                            DropdownMenuItem(text = { Text("Send") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Send, null) }, onClick = { more = false; onPage(Page.Sends) })
+                            DropdownMenuItem(text = { Text("Password health") }, leadingIcon = { Icon(Icons.Rounded.HealthAndSafety, null) }, onClick = { more = false; onPage(Page.Health) })
+                            DropdownMenuItem(text = { Text("Folders") }, leadingIcon = { Icon(Icons.Rounded.Folder, null) }, onClick = { more = false; onPage(Page.Folders) })
+                            DropdownMenuItem(text = { Text("Trash") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { more = false; onFilter("trash") })
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Lock") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, onClick = { more = false; warden.lock() })
+                            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { more = false; onSettings() })
+                        }
                     }
-                    if (vault.folders.isNotEmpty() || vault.organizations.isNotEmpty()) Box {
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SmallChip("All", filter == "all") { onFilter("all") }
+                    if (filter == "codes") SmallChip("Verification codes", true) { onFilter("all") }
+                    if (filter == "trash") SmallChip("Trash", true) { onFilter("all") }
+                    SmallChip("Favorites", filter == "favorites") { onFilter("favorites") }
+                    ItemType.entries.filter { t -> vault.items.any { it.type == t && !it.deleted } }.forEach { t ->
+                        SmallChip(plural(t), filter == "type:${t.name}") { onFilter("type:${t.name}") }
+                    }
+                    if (vault.folders.isNotEmpty() || vault.organizations.isNotEmpty() || vault.collections.isNotEmpty()) Box {
                         val f = vault.folders.firstOrNull { "folder:${it.id}" == filter }?.name ?: vault.organizations.firstOrNull { "org:${it.id}" == filter }?.name
-                        FilterChip(f != null, { folderMenu = true }, label = { Text(f ?: "Folders") }, leadingIcon = { Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp)) })
+                            ?: vault.collections.firstOrNull { "col:${it.id}" == filter }?.name
+                        SmallChip(f ?: "Folders", f != null) { folderMenu = true }
                         DropdownMenu(folderMenu, { folderMenu = false }) {
-                            vault.folders.forEach { fo -> DropdownMenuItem(text = { Text(fo.name) }, onClick = { onFilter("folder:${fo.id}"); folderMenu = false }) }
+                            vault.folders.forEach { fo -> DropdownMenuItem(text = { Text(fo.name) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) }, onClick = { onFilter("folder:${fo.id}"); folderMenu = false }) }
                             DropdownMenuItem(text = { Text("No folder") }, onClick = { onFilter("folder:"); folderMenu = false })
-                            vault.organizations.forEach { o -> DropdownMenuItem(text = { Text(o.name) }, onClick = { onFilter("org:${o.id}"); folderMenu = false }) }
+                            vault.organizations.forEach { o -> DropdownMenuItem(text = { Text(o.name) }, leadingIcon = { Icon(Icons.Rounded.Business, null) }, onClick = { onFilter("org:${o.id}"); folderMenu = false }) }
+                            vault.collections.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, leadingIcon = { Icon(Icons.Rounded.FolderShared, null) }, onClick = { onFilter("col:${c.id}"); folderMenu = false }) }
                         }
                     }
                 }
@@ -225,7 +255,14 @@ private fun VaultList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
             } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(shown, key = { it.id }) { item -> ItemRow(item) { onOpen(item.id) } }
+                if (filter == "trash") item(key = "trashnote") {
+                    Text("Items in the trash are deleted for good after 30 days. Open one to restore it.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
+                }
+                items(shown, key = { it.id }) { item ->
+                    if (filter == "codes") CodeRow(warden, item) { onOpen(item.id) }
+                    else ItemRow(item, if (warden.showIcons) warden.serverUrl else null) { onOpen(item.id) }
+                }
                 item(key = "count") {
                     Text("${shown.size} item${if (shown.size == 1) "" else "s"}" + (if (s.lastSync > 0) " · synced ${DateUtils.getRelativeTimeSpanString(s.lastSync)}" else ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -257,10 +294,10 @@ private fun TypeIcon(t: ItemType, size: Int = 40) {
 }
 
 @Composable
-private fun ItemRow(item: VaultItem, onClick: () -> Unit) {
+private fun ItemRow(item: VaultItem, iconServer: String?, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = { TypeIcon(item.type) },
+        leadingContent = { WebIcon(iconServer, item.host.takeIf { item.type == ItemType.LOGIN }, 40) { TypeIcon(item.type) } },
         headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = item.subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         trailingContent = if (item.favorite || item.problems > 0) ({
@@ -281,6 +318,10 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
     val context = LocalContext.current
     var unlocked by remember(item.id) { mutableStateOf(!item.reprompt) }
     var askPassword by remember { mutableStateOf(false) }
+    var confirmForever by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
+    fun act(block: suspend () -> Unit) { scope.launch { try { block() } catch (e: Exception) { toast(e.message ?: "Something went wrong") } } }
     fun copy(label: String, value: String, sensitive: Boolean) {
         if (sensitive && !unlocked) { askPassword = true; return }
         SecretClipboard.copy(context, label, value, sensitive, warden.clearClipboardSeconds)
@@ -289,7 +330,17 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
     Scaffold(topBar = {
         TopAppBar(title = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
-            actions = { if (item.canEdit && item.problems == 0) IconButton(onClick = { if (unlocked) onEdit() else askPassword = true }) { Icon(Icons.Rounded.Edit, "Edit") } })
+            actions = {
+                if (item.deleted) {
+                    IconButton(onClick = { act { warden.restoreItem(item.id); toast("Restored") } }) { Icon(Icons.Rounded.Restore, "Restore") }
+                    IconButton(onClick = { confirmForever = true }) { Icon(Icons.Rounded.DeleteForever, "Delete for good") }
+                } else {
+                    if (item.canEdit && item.problems == 0) IconButton(onClick = { if (unlocked) onEdit() else askPassword = true }) { Icon(Icons.Rounded.Edit, "Edit") }
+                    if (item.problems == 0) IconButton(onClick = { if (unlocked) act { warden.cloneItem(item); toast("Copy saved as \"${item.name} - Clone\"") } else askPassword = true }) {
+                        Icon(Icons.Rounded.FileCopy, "Clone")
+                    }
+                }
+            })
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
@@ -384,6 +435,8 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
         }
     }
     if (askPassword) RepromptDialog(warden, onDone = { ok -> askPassword = false; if (ok) unlocked = true })
+    if (confirmForever) ConfirmDialog("Delete for good?", "This can't be undone.", "Delete",
+        onConfirm = { confirmForever = false; act { warden.deleteForever(item.id); onBack() } }, onDismiss = { confirmForever = false })
 }
 
 @Composable
@@ -475,6 +528,12 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
     val context = LocalContext.current
     val account = warden.account
     val bioAvailable = remember { com.williamsfyi.warden.Biometric.available(context) }
+    var icons by remember { mutableStateOf(warden.showIcons) }
+    var shots by remember { mutableStateOf(warden.allowScreenshots) }
+    val fingerprint = remember(s.vault) {
+        val id = s.vault.userId; val pk = s.vault.publicKey
+        if (id != null && pk != null) runCatching { com.williamsfyi.warden.vault.Fingerprint.phrase(id, pk, Words.get(context)) }.getOrNull() else null
+    }
     var bio by remember { mutableStateOf(warden.biometricEnabled) }
     var autofillOn by remember { mutableStateOf(Integrations.autofillEnabled(context)) }
     LifecycleResumeEffect(Unit) { autofillOn = Integrations.autofillEnabled(context); onPauseOrDispose { } }
@@ -483,7 +542,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } })
     }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Section(title = "Account") {
                 FieldRow("Signed in as", account?.first ?: "")
                 FieldRow("Server", account?.second ?: "")
@@ -500,11 +559,30 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
                 }
                 SettingRow("Lock now", "Wipes your keys from memory", Icons.Rounded.Lock) { warden.lock() }
             }
+            Section(title = "Appearance and privacy") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SettingRow("Website icons", "From your server's icon service", Icons.Rounded.Language) { icons = !icons; warden.showIcons = icons } }
+                    Switch(icons, { icons = it; warden.showIcons = it }, Modifier.padding(end = 16.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SettingRow("Allow screenshots", "Off keeps your vault out of screenshots and Recents", Icons.Rounded.Screenshot) {
+                        shots = !shots; warden.allowScreenshots = shots; (context as? android.app.Activity)?.let(com.williamsfyi.warden.MainActivity::applySecure)
+                    } }
+                    Switch(shots, { shots = it; warden.allowScreenshots = it; (context as? android.app.Activity)?.let(com.williamsfyi.warden.MainActivity::applySecure) }, Modifier.padding(end = 16.dp))
+                }
+            }
             Section(title = "Filling in") {
                 SettingRow("Autofill", if (autofillOn) "Warden fills in passwords in apps and browsers" else "Off. Tap to choose Warden as your autofill service",
                     Icons.Rounded.AutoAwesome) { Integrations.openAutofillSettings(context) }
                 if (android.os.Build.VERSION.SDK_INT >= 34) SettingRow("Passkeys and passwords",
                     "Turn Warden on under Passwords, passkeys & accounts", Icons.Rounded.Key) { Integrations.openCredentialSettings(context) }
+            }
+            fingerprint?.let { fp ->
+                Section(title = "Fingerprint phrase") {
+                    FieldRow(null, fp, mono = true)
+                    Text("Matches the phrase in your web vault (Settings, My account) if this is really your account.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp))
+                }
             }
             Section(title = "About") {
                 FieldRow("Warden", "Version ${warden.appVersion}")
@@ -566,4 +644,57 @@ private val divider: @Composable () -> Unit = { HorizontalDivider() }
 fun MasterPasswordDialog(onDone: (Boolean) -> Unit) {
     val warden = (LocalContext.current.applicationContext as com.williamsfyi.warden.WardenApp).warden
     RepromptDialog(warden, onDone)
+}
+
+
+@Composable
+private fun SearchPill(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier.height(44.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 4.dp)) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.weight(1f).padding(start = 10.dp)) {
+                if (query.isEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                androidx.compose.foundation.text.BasicTextField(query, onQuery, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
+            }
+            if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Clear, "Clear", Modifier.size(18.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun SmallChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(selected, onClick, label = { Text(label, style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.height(30.dp))
+}
+
+/** A login's live 2FA code in the "Verification codes" list; tap the code to copy it. */
+@Composable
+private fun CodeRow(warden: Warden, item: VaultItem, onOpen: () -> Unit) {
+    val context = LocalContext.current
+    val spec = remember(item.id) { item.login?.totp?.let { Totp.parse(it) } } ?: return
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(spec) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val code = Totp.code(spec, now)
+    ListItem(
+        modifier = Modifier.clickable(onClick = onOpen),
+        headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(if (code.code.length == 6) code.code.chunked(3).joinToString(" ") else code.code, fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp)) {
+                    CircularProgressIndicator(progress = { code.secondsLeft / code.period.toFloat() }, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                    Text("${code.secondsLeft}", style = MaterialTheme.typography.labelSmall)
+                }
+                IconButton(onClick = {
+                    if (item.reprompt) { android.widget.Toast.makeText(context, "Open the item to copy (it asks for your master password)", android.widget.Toast.LENGTH_SHORT).show(); return@IconButton }
+                    SecretClipboard.copy(context, "Verification code", code.code, true, warden.clearClipboardSeconds)
+                    android.widget.Toast.makeText(context, "Code copied", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Icon(Icons.Rounded.ContentCopy, "Copy") }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
 }

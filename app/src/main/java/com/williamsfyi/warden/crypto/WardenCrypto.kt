@@ -115,6 +115,12 @@ object WardenCrypto {
     }
 
     /** HKDF-Expand (RFC 5869) with HMAC-SHA256, using the input key directly as the pseudorandom key. */
+    /** Full HKDF-SHA256 (extract, then expand); Sends derive their key this way. */
+    fun hkdf(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray = hkdfExpand(hmac(salt, ikm), info, length)
+
+    /** A Send's encryption key from its 16 random bytes. */
+    fun sendKey(material: ByteArray): SymmetricKey = SymmetricKey.of(hkdf(material, "bitwarden-send".toByteArray(), "send".toByteArray(), 64))
+
     fun hkdfExpand(prk: ByteArray, info: ByteArray, length: Int): ByteArray {
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(prk, "HmacSHA256")) }
         val out = ByteArray(length)

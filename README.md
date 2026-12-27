@@ -37,6 +37,16 @@ Warden is written in Kotlin with Jetpack Compose (Material 3). Its look follows 
   - Passkeys are made and used in the same format as Bitwarden's apps, so they work there too.
   - A browser must be on Google's list of privileged browsers.
   - An app must be listed in the site's Digital Asset Links file.
+- Slim search bar; website icons from your server's icon service.
+- Verification codes view with every login's live 2FA code.
+- Trash: restore items, or delete them for good.
+- Clone items; rename and delete folders; filter by collection.
+- **Send**: share text by link; the link holds the key, and the Send deletes itself after a set time or number of views.
+- **Password health**: weak and reused passwords, and exposed ones via Have I Been Pwned (k-anonymity: only 5 characters
+  of a SHA-1 hash leave the phone).
+- Username generator (random word, plus addressing, catch-all) and generator history.
+- Scan an authenticator QR code with the camera (ZXing).
+- Account fingerprint phrase in Settings; optional screenshots.
 - Copies values with one tap. Passwords are marked sensitive and cleared from the clipboard after a set time.
 - Blocks screenshots.
 - Doesn't back up its data.

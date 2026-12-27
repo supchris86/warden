@@ -77,7 +77,13 @@ class Warden(private val context: Context) {
     /** The server's Tailscale IP typed in under Advanced (for phones whose DNS can't find a *.ts.net name). */
     var serverIp: String
         get() = prefs.getString("serverIp", "") ?: ""
-        set(v) { prefs.edit().putString("serverIp", v.trim()).apply(); applyServerIp() }
+        set(v) {
+            // "100.67.210.83:8443" or "http://100.67.210.83/" still means the IP.
+            var ip = v.trim().substringAfter("://").substringBefore('/')
+            if (ip.count { it == ':' } == 1) ip = ip.substringBefore(':')
+            ip = ip.removePrefix("[").substringBefore("]")
+            prefs.edit().putString("serverIp", ip).apply(); applyServerIp()
+        }
 
     private fun applyServerIp() {
         val ip = serverIp
@@ -339,6 +345,92 @@ class Warden(private val context: Context) {
         (_screen.value as? Screen.Unlocked)?.let { if (cur != null) _screen.value = it.copy(lastSync = cur.lastSync) }
     }
 
+    suspend fun restoreItem(id: String) {
+        val restored = VaultReader.parse(online { api, token -> api.restoreCipher(token, id) })
+        if (restored.has("id")) applyChange { VaultWriter.replaceCipher(it, restored) } else sync()
+    }
+
+    suspend fun deleteForever(id: String) {
+        online { api, token -> api.deleteCipher(token, id) }
+        applyChange { VaultWriter.removeCipher(it, id) }
+    }
+
+    /** A copy of an item, saved as a new personal item ("Name - Clone"). */
+    suspend fun cloneItem(item: VaultItem): String =
+        saveItem(ItemDraft.of(item).copy(id = null, name = "${item.name} - Clone"))
+
+    suspend fun renameFolder(id: String, name: String) {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val folder = VaultReader.parse(online { api, token -> api.renameFolder(token, id, WardenCrypto.encryptString(name.trim(), k.user)) })
+        applyChange { sync -> sync.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) if (a.optJSONObject(i)?.optString("id") == id) a.put(i, folder) }; sync }
+    }
+
+    suspend fun deleteFolder(id: String) {
+        online { api, token -> api.deleteFolder(token, id) }
+        applyChange { sync ->
+            sync.optJSONArray("folders")?.let { a -> val next = org.json.JSONArray(); for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("id") != id) next.put(it) }; sync.put("folders", next) }
+            // Items in it now have no folder.
+            sync.optJSONArray("ciphers")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("folderId") == id) it.put("folderId", JSONObject.NULL) } }
+            sync
+        }
+    }
+
+    /** Makes a text Send and returns its share link. */
+    suspend fun createSend(name: String, text: String, notes: String, days: Int, maxViews: Int?, hidden: Boolean, password: String?): String {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val material = WardenCrypto.randomBytes(16)
+        val key = WardenCrypto.sendKey(material)
+        val now = java.time.Instant.now()
+        val body = JSONObject().put("type", 0)
+            .put("name", WardenCrypto.encryptString(name.ifBlank { "Send" }, key))
+            .put("notes", notes.takeIf { it.isNotBlank() }?.let { WardenCrypto.encryptString(it, key) } ?: JSONObject.NULL)
+            .put("key", WardenCrypto.encrypt(material, k.user).toString())
+            .put("text", JSONObject().put("text", WardenCrypto.encryptString(text, key)).put("hidden", hidden))
+            .put("file", JSONObject.NULL)
+            .put("maxAccessCount", maxViews ?: JSONObject.NULL)
+            .put("deletionDate", now.plusSeconds(days * 86_400L).toString())
+            .put("expirationDate", JSONObject.NULL)
+            .put("disabled", false).put("hideEmail", false)
+            // Bitwarden sends the password as PBKDF2-SHA256(password, key material, 100,000) so the server never sees it.
+            .put("password", password?.takeIf { it.isNotEmpty() }?.let { WardenCrypto.b64(WardenCrypto.pbkdf2(it.toByteArray(), material, 100_000, 32)) } ?: JSONObject.NULL)
+        key.wipe()
+        val saved = VaultReader.parse(online { api, token -> api.createSend(token, body) })
+        applyChange { sync -> (sync.optJSONArray("sends") ?: org.json.JSONArray().also { sync.put("sends", it) }).put(saved); sync }
+        return sendLink(saved.optString("accessId"), material)
+    }
+
+    suspend fun deleteSend(id: String) {
+        online { api, token -> api.deleteSend(token, id) }
+        applyChange { sync -> sync.optJSONArray("sends")?.let { a -> val next = org.json.JSONArray(); for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("id") != id) next.put(it) }; sync.put("sends", next) }; sync }
+    }
+
+    fun sendLink(accessId: String, material: ByteArray): String =
+        "${session?.serverUrl ?: ""}/#/send/$accessId/${WardenCrypto.b64url(material)}"
+
+    val serverUrl: String? get() = session?.serverUrl
+
+    /** Website icons from the server's icon service (Vaultwarden's /icons). */
+    var showIcons: Boolean
+        get() = prefs.getBoolean("icons", true)
+        set(v) { prefs.edit().putBoolean("icons", v).apply() }
+
+    /** Lets screenshots and screen sharing see Warden (off by default). */
+    var allowScreenshots: Boolean
+        get() = prefs.getBoolean("screenshots", false)
+        set(v) { prefs.edit().putBoolean("screenshots", v).apply() }
+
+    /** Passwords the generator made, newest first (kept sealed on this phone). */
+    fun generatorHistory(): List<Pair<String, Long>> = store.read(HISTORY)?.let { b ->
+        runCatching { org.json.JSONArray(String(b)).let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("v") to o.getLong("t") } } } }.getOrNull()
+    } ?: emptyList()
+
+    fun addToHistory(value: String) {
+        val list = (listOf(value to System.currentTimeMillis()) + generatorHistory().filter { it.first != value }).take(30)
+        store.write(HISTORY, org.json.JSONArray().also { a -> list.forEach { a.put(JSONObject().put("v", it.first).put("t", it.second)) } }.toString().toByteArray())
+    }
+
+    fun clearHistory() = store.delete(HISTORY)
+
     /** Runs [block] with the open keyring (passkeys decrypt their private keys with it). */
     fun <T> withKeys(block: (Keyring) -> T): T? = keys?.let(block)
 
@@ -436,5 +528,6 @@ class Warden(private val context: Context) {
     companion object {
         private const val SESSION = "session"
         private const val SYNC = "vault"
+        private const val HISTORY = "generator-history"
     }
 }
