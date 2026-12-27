@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.williamsfyi.warden.Screen
+import kotlinx.coroutines.launch
 import com.williamsfyi.warden.Warden
 
 @Composable
@@ -125,6 +126,9 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
     var password by remember { mutableStateOf("") }
     var ip by rememberSaveable { mutableStateOf(warden.serverIp) }
     var advanced by rememberSaveable { mutableStateOf(warden.serverIp.isNotEmpty()) }
+    var testing by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val go = { warden.serverIp = ip; warden.signIn(server, email, password) }
     AuthFrame {
         Spacer(Modifier.height(32.dp))
@@ -151,6 +155,22 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 supportingText = { Text("Only if the phone can't find the address. It's in the Tailscale app under Machines.") },
                 modifier = Modifier.fillMaxWidth())
+            androidx.compose.material3.OutlinedButton(enabled = !testing, onClick = {
+                warden.serverIp = ip; testing = true
+                scope.launch {
+                    report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { com.williamsfyi.warden.api.Diagnostics.run(server, warden.appVersion) }.getOrElse { "Test failed: ${it.message}" }
+                    }
+                    testing = false
+                }
+            }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(if (testing) "Testing…" else "Test connection") }
+        }
+        report?.let { r ->
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            androidx.compose.material3.AlertDialog(onDismissRequest = { report = null }, title = { Text("Connection test") },
+                text = { Text(r, style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)) },
+                confirmButton = { TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(r)) }) { Text("Copy") } },
+                dismissButton = { TextButton(onClick = { report = null }) { Text("Close") } })
         }
         Spacer(Modifier.height(16.dp))
         Text("Your master password never leaves this phone: Warden derives your keys here and sends the server only a hash of it.",
