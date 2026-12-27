@@ -21,12 +21,26 @@ import kotlin.random.Random
 object TailscaleDns : Dns {
     private const val MAGIC_DNS = "100.100.100.100"
 
+    /** Addresses typed in by hand for a server (its Tailscale IP), used when no DNS can find the name. */
+    @Volatile var overrides: Map<String, String> = emptyMap()
+
     override fun lookup(hostname: String): List<InetAddress> {
+        overrides[hostname.lowercase()]?.let { ip ->
+            runCatching { return listOf(InetAddress.getByAddress(hostname, InetAddress.getByName(ip).address)) }
+        }
         val first = try { Dns.SYSTEM.lookup(hostname) } catch (e: UnknownHostException) { null }
         if (!first.isNullOrEmpty()) return first
-        val viaTailscale = runCatching { query(hostname, 1) + query(hostname, 28) }.getOrDefault(emptyList())
-        if (viaTailscale.isNotEmpty()) return viaTailscale
-        throw UnknownHostException(hostname)
+        // Each question on its own: a missing IPv6 answer mustn't throw away the IPv4 one.
+        var reached = false
+        val v4 = runCatching { query(hostname, 1).also { reached = true } }.getOrDefault(emptyList())
+        if (v4.isNotEmpty()) return v4
+        val v6 = runCatching { query(hostname, 28, timeoutMs = 1500).also { reached = true } }.getOrDefault(emptyList())
+        if (v6.isNotEmpty()) return v6
+        throw UnknownHostException(
+            if (reached) "Tailscale is on, but it doesn't know $hostname. Check the address in the Tailscale app (Machines)."
+            else "This phone can't find $hostname, and Tailscale's DNS (100.100.100.100) didn't answer. Turn Tailscale on " +
+                "(and check Warden isn't under Excluded apps in the Tailscale app), or enter the server's Tailscale IP under Advanced."
+        )
     }
 
     /** One DNS question (A = 1, AAAA = 28) over UDP; the addresses in the answer, or none. */

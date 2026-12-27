@@ -123,7 +123,9 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
     var server by rememberSaveable(s.server) { mutableStateOf(s.server) }
     var email by rememberSaveable(s.email) { mutableStateOf(s.email) }
     var password by remember { mutableStateOf("") }
-    val go = { warden.signIn(server, email, password) }
+    var ip by rememberSaveable { mutableStateOf(warden.serverIp) }
+    var advanced by rememberSaveable { mutableStateOf(warden.serverIp.isNotEmpty()) }
+    val go = { warden.serverIp = ip; warden.signIn(server, email, password) }
     AuthFrame {
         Spacer(Modifier.height(32.dp))
         WardenMark()
@@ -142,7 +144,15 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
         Spacer(Modifier.height(20.dp))
         BusyButton("Sign in", s.busy, go)
         ErrorText(s.error)
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
+        if (advanced) {
+            OutlinedTextField(ip, { ip = it.trim() }, label = { Text("Server's Tailscale IP (optional)") }, placeholder = { Text("100.x.y.z") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                supportingText = { Text("Only if the phone can't find the address. It's in the Tailscale app under Machines.") },
+                modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(16.dp))
         Text("Your master password never leaves this phone: Warden derives your keys here and sends the server only a hash of it.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }

@@ -203,7 +203,7 @@ class VaultwardenApi(
         }
 
         fun networkMessage(e: IOException): String = when (e) {
-            is java.net.UnknownHostException -> "Couldn't find that server. Check the address. If it's on Tailscale, make sure Tailscale is connected on this phone and that Warden isn't excluded from it (Tailscale app, Settings, Excluded apps)."
+            is java.net.UnknownHostException -> e.message?.takeIf { it.length > 40 } ?: "Couldn't find that server. Check the address."
             is javax.net.ssl.SSLException -> "The server's HTTPS certificate wasn't trusted."
             is java.net.SocketTimeoutException -> "The server took too long to answer."
             is java.net.ConnectException -> "Couldn't connect to the server."

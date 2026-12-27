@@ -74,7 +74,20 @@ class Warden(private val context: Context) {
         get() = prefs.getInt("clipSeconds", 60)
         set(v) { prefs.edit().putInt("clipSeconds", v).apply() }
 
+    /** The server's Tailscale IP typed in under Advanced (for phones whose DNS can't find a *.ts.net name). */
+    var serverIp: String
+        get() = prefs.getString("serverIp", "") ?: ""
+        set(v) { prefs.edit().putString("serverIp", v.trim()).apply(); applyServerIp() }
+
+    private fun applyServerIp() {
+        val ip = serverIp
+        val host = runCatching { java.net.URI(prefs.getString("lastServer", "") ?: "").host }.getOrNull()
+        com.williamsfyi.warden.api.TailscaleDns.overrides =
+            if (ip.isNotEmpty() && !host.isNullOrEmpty() && ip.matches(Regex("[0-9a-fA-F:.]+"))) mapOf(host.lowercase() to ip) else emptyMap()
+    }
+
     init {
+        applyServerIp()
         session = store.read(SESSION)?.let { runCatching { Session.fromJson(JSONObject(String(it))) }.getOrNull() }
         _screen.value = session?.let { s ->
             if (s.protectedUserKey != null) Screen.Locked(s.email, s.serverUrl) else Screen.SignIn(s.serverUrl, s.email)
@@ -97,6 +110,7 @@ class Warden(private val context: Context) {
         if (email.isBlank() || password.isEmpty()) { _screen.value = cur.copy(server = server, email = email, error = "Enter your email and master password"); return }
         _screen.value = cur.copy(server = url, email = email.trim(), busy = true, error = null)
         prefs.edit().putString("lastServer", url).putString("lastEmail", email.trim()).apply()
+        applyServerIp()
         scope.launch {
             try {
                 val api = api(url, deviceId())
