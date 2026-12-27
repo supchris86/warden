@@ -102,6 +102,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -132,6 +133,7 @@ sealed class Page {
     data object Sends : Page()
     data object Health : Page()
     data object Folders : Page()
+    data class Browse(val filter: String, val search: Boolean = false) : Page()
 }
 
 /** The unlocked vault: the list, an item, and Settings. */
@@ -140,13 +142,19 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked) {
     var page by remember { mutableStateOf<Page>(Page.List) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("all") }
-    BackHandler(enabled = page != Page.List) { page = Page.List }
+    // Where Back goes from an item or editor: the list it was opened from, else Home.
+    var listPage by remember { mutableStateOf<Page>(Page.List) }
+    BackHandler(enabled = page != Page.List) { page = if (page is Page.Item || page is Page.Edit) listPage else Page.List }
+    fun open(id: String) { warden.markUsed(id); page = Page.Item(id) }
     when (val p = page) {
-        Page.List -> VaultList(warden, s, query, { query = it }, filter, { filter = it }, onOpen = { page = Page.Item(it) },
+        Page.List -> { listPage = Page.List; HomeScreen(warden, s, onOpen = ::open, onBrowse = { f -> filter = f; query = ""; page = Page.Browse(f) },
+            onPage = { page = it }, onSearch = { filter = "all"; query = ""; page = Page.Browse("all", true) },
+            onNew = { type -> page = Page.Edit(ItemDraft(type = type), null) }) }
+        is Page.Browse -> { listPage = p; VaultList(warden, s, query, { query = it }, filter, { filter = it }, onOpen = ::open, onBack = { page = Page.List }, autoFocus = p.search,
             onSettings = { page = Page.Settings }, onGenerator = { page = Page.Generator }, onPage = { page = it },
             onNew = { type -> page = Page.Edit(ItemDraft(type = type, folderId = filter.removePrefix("folder:").takeIf { filter.startsWith("folder:") && it.isNotEmpty() },
-                favorite = filter == "favorites"), null) })
-        is Page.Item -> s.vault.item(p.id)?.let { ItemScreen(warden, s.vault, it, onEdit = { page = Page.Edit(ItemDraft.of(it), it.id) }) { page = Page.List } } ?: run { page = Page.List }
+                favorite = filter == "favorites"), null) }) }
+        is Page.Item -> s.vault.item(p.id)?.let { ItemScreen(warden, s.vault, it, onEdit = { page = Page.Edit(ItemDraft.of(it), it.id) }) { page = listPage } } ?: run { page = listPage }
         Page.Settings -> SettingsScreen(warden, s) { page = Page.List }
         is Page.Edit -> EditScreen(warden, s.vault, p.draft) { id -> page = if (id != null) Page.Item(id) else Page.List }
         Page.Generator -> GeneratorScreen(warden, onBack = { page = Page.List })
@@ -183,6 +191,7 @@ private fun search(item: VaultItem, q: String): Boolean {
 private fun VaultList(
     warden: Warden, s: Screen.Unlocked, query: String, onQuery: (String) -> Unit, filter: String, onFilter: (String) -> Unit,
     onOpen: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit, onNew: (ItemType) -> Unit, onPage: (Page) -> Unit,
+    onBack: () -> Unit, autoFocus: Boolean = false,
 ) {
     val vault = s.vault
     val shown = remember(vault, query, filter) { vault.items.filter { (it.deleted == (filter == "trash")) && matches(it, filter) && search(it, query) } }
@@ -192,8 +201,9 @@ private fun VaultList(
         topBar = {
             Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                 // A slim search pill with the generator and a menu beside it.
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, end = 0.dp, top = 6.dp)) {
-                    SearchPill(query, onQuery, if (filter == "trash") "Search the trash" else "Search ${vault.items.count { !it.deleted }} items", Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 6.dp)) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Home") }
+                    SearchPill(query, onQuery, if (filter == "trash") "Search the trash" else "Search ${vault.items.count { !it.deleted }} items", Modifier.weight(1f), autoFocus)
                     IconButton(onClick = onGenerator) { Icon(Icons.Rounded.Password, "Generator") }
                     Box {
                         IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -276,6 +286,8 @@ private fun VaultList(
 private fun plural(t: ItemType) = when (t) {
     ItemType.LOGIN -> "Logins"; ItemType.NOTE -> "Notes"; ItemType.CARD -> "Cards"; ItemType.IDENTITY -> "Identities"; ItemType.SSH_KEY -> "SSH keys"
 }
+
+fun typeStyleOf(t: ItemType): Pair<ImageVector, Color> = typeStyle(t)
 
 private fun typeStyle(t: ItemType): Pair<ImageVector, Color> = when (t) {
     ItemType.LOGIN -> Icons.Rounded.Language to TypeColors.login
@@ -648,7 +660,9 @@ fun MasterPasswordDialog(onDone: (Boolean) -> Unit) {
 
 
 @Composable
-private fun SearchPill(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+private fun SearchPill(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier, autoFocus: Boolean = false) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier.height(44.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 4.dp)) {
             Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -657,7 +671,7 @@ private fun SearchPill(query: String, onQuery: (String) -> Unit, hint: String, m
                 androidx.compose.foundation.text.BasicTextField(query, onQuery, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth().focusRequester(focus))
             }
             if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Clear, "Clear", Modifier.size(18.dp)) }
         }

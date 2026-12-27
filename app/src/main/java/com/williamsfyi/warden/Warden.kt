@@ -431,6 +431,13 @@ class Warden(private val context: Context) {
 
     fun clearHistory() = store.delete(HISTORY)
 
+    /** Items opened lately, newest first (only their ids are kept). */
+    val recentIds: List<String> get() = (prefs.getString("recent", "") ?: "").split(',').filter { it.isNotEmpty() }
+
+    fun markUsed(id: String) {
+        prefs.edit().putString("recent", (listOf(id) + recentIds.filter { it != id }).take(12).joinToString(",")).apply()
+    }
+
     /** Runs [block] with the open keyring (passkeys decrypt their private keys with it). */
     fun <T> withKeys(block: (Keyring) -> T): T? = keys?.let(block)
 
