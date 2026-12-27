@@ -16,6 +16,7 @@ zxing = "3.5.3"
 fragment = "1.8.9"
 junit = "4.13.2"
 json = "20240303"
+robolectric = "4.18.1"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -41,6 +42,9 @@ credentials = { group = "androidx.credentials", name = "credentials", version.re
 fragment = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragment" }
 lifecycle-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+compose-ui-test = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 json = { group = "org.json", name = "json", version.ref = "json" }
 
 [plugins]

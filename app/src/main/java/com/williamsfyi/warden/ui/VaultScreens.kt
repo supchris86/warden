@@ -138,10 +138,10 @@ sealed class Page {
 
 /** The unlocked vault: the list, an item, and Settings. */
 @Composable
-fun VaultScreens(warden: Warden, s: Screen.Unlocked) {
-    var page by remember { mutableStateOf<Page>(Page.List) }
+fun VaultScreens(warden: Warden, s: Screen.Unlocked, startPage: Page = Page.List) {
+    var page by remember { mutableStateOf(startPage) }
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf("all") }
+    var filter by rememberSaveable { mutableStateOf((startPage as? Page.Browse)?.filter ?: "all") }
     // Where Back goes from an item or editor: the list it was opened from, else Home.
     var listPage by remember { mutableStateOf<Page>(Page.List) }
     BackHandler(enabled = page != Page.List) { page = if (page is Page.Item || page is Page.Edit) listPage else Page.List }

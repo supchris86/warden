@@ -29,6 +29,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
     packaging {
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES")
     }
@@ -59,4 +60,15 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.okhttp.tls)
     testImplementation(libs.json)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
+
+// Screenshot tests (ScreensTest) only render when asked: ./gradlew :app:testDebugUnitTest -Dwarden.screens=true
+tasks.withType<Test>().configureEach {
+    systemProperty("warden.screens", System.getProperty("warden.screens") ?: "false")
+    systemProperty("warden.screensDir", layout.buildDirectory.dir("screens").get().asFile.absolutePath)
+    maxHeapSize = "2g"
 }
