@@ -438,10 +438,66 @@ class Warden(private val context: Context) {
         prefs.edit().putString("recent", (listOf(id) + recentIds.filter { it != id }).take(12).joinToString(",")).apply()
     }
 
+    /** Downloads and decrypts an attachment into Warden's private cache; the file is removed when Warden locks. */
+    suspend fun openAttachment(item: VaultItem, att: com.williamsfyi.warden.vault.Attachment): java.io.File {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val itemKey = VaultWriter.keyFor(rawCipher(item.id), k) ?: throw IllegalStateException("This phone doesn't have the key for that item")
+        val info = online { api, token -> api.attachmentInfo(token, item.id, att.id) }
+        val url = info.optString("url").ifEmpty { throw IllegalStateException("The server didn't say where the file is") }
+        val enc = online { api, token -> api.download(url, token) }
+        return withContext(Dispatchers.Default) {
+            val fileKey = (info.str("key") ?: att.key)?.let { WardenCrypto.SymmetricKey.of(WardenCrypto.decrypt(WardenCrypto.EncString.parse(it), itemKey)) } ?: itemKey
+            val plain = WardenCrypto.decryptFile(enc, fileKey)
+            val dir = java.io.File(context.cacheDir, "attachments").apply { mkdirs() }
+            val f = java.io.File(dir, att.fileName.replace(Regex("[/\\\\:*?\"<>|]"), "_").ifEmpty { "file" })
+            f.writeBytes(plain); plain.fill(0)
+            f
+        }
+    }
+
+    private fun clearAttachments() { java.io.File(context.cacheDir, "attachments").deleteRecursively() }
+
     /** Runs [block] with the open keyring (passkeys decrypt their private keys with it). */
     fun <T> withKeys(block: (Keyring) -> T): T? = keys?.let(block)
 
     fun rawItem(id: String): JSONObject? = rawCipher(id)
+
+    // ----- PIN unlock -----
+
+    private val pin = PinUnlock(store)
+    val pinEnabled: Boolean get() = pin.isEnabled
+
+    suspend fun enablePin(code: String) {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val bytes = k.user.toBytes()
+        withContext(Dispatchers.Default) { try { pin.enable(code, bytes) } finally { bytes.fill(0) } }
+    }
+
+    fun disablePin() = pin.disable()
+
+    fun unlockWithPin(code: String) {
+        val cur = _screen.value as? Screen.Locked ?: return
+        if (cur.busy || code.isEmpty()) return
+        _screen.value = cur.copy(busy = true, error = null)
+        scope.launch {
+            val (bytes, left) = withContext(Dispatchers.Default) { pin.open(code) }
+            if (bytes == null) {
+                _screen.value = cur.copy(busy = false, error = if (left == 0) "Too many wrong PINs. Unlock with your master password; you can set a PIN again in Settings."
+                    else "Wrong PIN. $left ${if (left == 1) "try" else "tries"} left.")
+                return@launch
+            }
+            val userKey = WardenCrypto.SymmetricKey.of(bytes); bytes.fill(0)
+            val cached = store.read(SYNC)?.let { runCatching { VaultReader.parse(String(it)) }.getOrNull() }
+            val priv = cached?.optJSONObject("profile")?.str("privateKey")
+            if (priv != null && runCatching { WardenCrypto.decrypt(WardenCrypto.EncString.parse(priv), userKey).fill(0) }.isFailure) {
+                userKey.wipe(); pin.disable()
+                _screen.value = cur.copy(busy = false, error = "Your account key changed. Unlock with your master password.")
+                return@launch
+            }
+            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong("lastSync", 0) else 0)
+            sync()
+        }
+    }
 
     // ----- biometric unlock -----
 
@@ -484,13 +540,14 @@ class Warden(private val context: Context) {
         if (_screen.value !is Screen.Unlocked) return
         syncJob?.cancel()
         keys?.wipe(); keys = null; rawSync = null
+        clearAttachments()
         _screen.value = Screen.Locked(s.email, s.serverUrl)
     }
 
     fun signOut() {
         syncJob?.cancel()
         keys?.wipe(); keys = null; rawSync = null
-        Biometric.forget(context)
+        Biometric.forget(context); store.delete("pin")
         val s = session
         store.clear()
         session = null
@@ -500,7 +557,7 @@ class Warden(private val context: Context) {
     private fun signOutToSignIn(message: String) {
         val s = session
         keys?.wipe(); keys = null; rawSync = null
-        Biometric.forget(context)
+        Biometric.forget(context); store.delete("pin")
         store.delete(SYNC)
         session = s?.copy(accessToken = null, refreshToken = null, protectedUserKey = null)?.also(::saveSession)
         _screen.value = Screen.SignIn(s?.serverUrl ?: "", s?.email ?: "", error = message)

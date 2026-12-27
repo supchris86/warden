@@ -28,6 +28,8 @@ data class Identity(val values: List<Pair<String, String>>, val byKey: Map<Strin
 }
 data class SshKey(val privateKey: String?, val publicKey: String?, val fingerprint: String?)
 data class PasswordHistory(val password: String, val lastUsedDate: String?)
+/** A file attached to an item; [key] is still encrypted (with the item's key). */
+data class Attachment(val id: String, val fileName: String, val size: Long, val sizeName: String?, val key: String?)
 
 data class VaultItem(
     val id: String,
@@ -48,6 +50,7 @@ data class VaultItem(
     val fields: List<ItemField> = emptyList(),
     val passwordHistory: List<PasswordHistory> = emptyList(),
     val attachments: Int = 0,
+    val attachmentList: List<Attachment> = emptyList(),
     /** False for an organization item this account may only view. */
     val canEdit: Boolean = true,
     val collectionIds: List<String> = emptyList(),
@@ -230,6 +233,8 @@ object VaultReader {
             revisionDate = c.str("revisionDate"), creationDate = c.str("creationDate"), deleted = c.str("deletedDate") != null,
             login = login, card = card, identity = identity, sshKey = ssh, fields = fields, passwordHistory = history,
             attachments = c.optJSONArray("attachments")?.length() ?: 0, problems = problems,
+            attachmentList = c.optJSONArray("attachments")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o ->
+                o.str("id")?.let { aid -> Attachment(aid, d(o.str("fileName")) ?: "file", o.optString("size").toLongOrNull() ?: 0, o.str("sizeName"), o.str("key")) } } } } ?: emptyList(),
             canEdit = c.optBoolean("edit", true),
             collectionIds = c.optJSONArray("collectionIds")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
             passkeys = c.optJSONObject("login")?.optJSONArray("fido2Credentials")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList(),

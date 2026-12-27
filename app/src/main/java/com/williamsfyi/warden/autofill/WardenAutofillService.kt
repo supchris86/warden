@@ -47,9 +47,15 @@ class WardenAutofillService : AutofillService() {
         val response = FillResponse.Builder()
         val vault = warden.vault
         var count = 0
+        // Keyboard suggestions (Android 11+), when the keyboard asks for them.
+        val inline = if (Build.VERSION.SDK_INT >= 30) request.inlineSuggestionsRequest else null
+        val maxInline = if (Build.VERSION.SDK_INT >= 30) inline?.maxSuggestionCount ?: 0 else 0
+        fun inlineFor(i: Int, title: String, sub: String) =
+            if (Build.VERSION.SDK_INT >= 30 && inline != null && i < maxInline) Inline.presentation(this, inline, i, title, sub) else null
         if (vault != null) {
             target.matches(vault.items).filter { !it.reprompt }.take(6).forEach { item ->
-                dataset(this, target, item, presentation(this, item.name, item.login?.username ?: ""))?.let { response.addDataset(it); count++ }
+                dataset(this, target, item, presentation(this, item.name, item.login?.username ?: ""),
+                    inlineFor(count, item.name, item.login?.username ?: ""))?.let { response.addDataset(it); count++ }
             }
         }
         // Always offer the vault: unlock it, or search it when nothing matched.
@@ -59,6 +65,7 @@ class WardenAutofillService : AutofillService() {
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
         val open = Dataset.Builder(presentation(this, label, target.label))
         target.allIds.forEach { open.setValue(it, null) }
+        if (Build.VERSION.SDK_INT >= 30) inlineFor(count.coerceAtMost((maxInline - 1).coerceAtLeast(0)), label, "Warden")?.let { Inline.attach(open, it) }
         open.setAuthentication(sender)
         response.addDataset(open.build())
         if (target.passwordIds.isNotEmpty()) {
@@ -102,9 +109,10 @@ class WardenAutofillService : AutofillService() {
             }
 
         /** A dataset that fills [item]'s username and password into the target's fields. */
-        fun dataset(context: Context, t: FillTarget, item: VaultItem, view: RemoteViews): Dataset? {
+        fun dataset(context: Context, t: FillTarget, item: VaultItem, view: RemoteViews, inline: Any? = null): Dataset? {
             val login = item.login ?: return null
             val b = Dataset.Builder(view)
+            if (inline != null && Build.VERSION.SDK_INT >= 30) Inline.attach(b, inline)
             var any = false
             login.username?.takeIf { it.isNotEmpty() }?.let { u -> t.usernameIds.forEach { b.setValue(it, AutofillValue.forText(u)); any = true } }
             login.password?.takeIf { it.isNotEmpty() }?.let { p -> t.passwordIds.forEach { b.setValue(it, AutofillValue.forText(p)); any = true } }

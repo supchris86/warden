@@ -233,6 +233,8 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? androidx.fragment.app.FragmentActivity
     var bio by remember { mutableStateOf(warden.biometricEnabled) }
+    var usePin by remember { mutableStateOf(warden.pinEnabled) }
+    var pinCode by remember { mutableStateOf("") }
     // Ask for a fingerprint or face straight away when biometric unlock is on.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         if (bio && activity != null && s.error == null) bio = BiometricPrompts.unlock(activity, warden)
@@ -244,9 +246,20 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
         Text(s.email, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
         Text(s.server.removePrefix("https://"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(28.dp))
-        PasswordField(password, { password = it }, "Master password", go)
-        Spacer(Modifier.height(16.dp))
-        BusyButton("Unlock", s.busy, go)
+        if (usePin) {
+            OutlinedTextField(pinCode, { if (it.all(Char::isDigit) && it.length <= 12) pinCode = it }, label = { Text("PIN") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { warden.unlockWithPin(pinCode); pinCode = "" }), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(16.dp))
+            BusyButton("Unlock", s.busy) { warden.unlockWithPin(pinCode); pinCode = "" }
+            TextButton(onClick = { usePin = false }) { Text("Use master password") }
+        } else {
+            PasswordField(password, { password = it }, "Master password", go)
+            Spacer(Modifier.height(16.dp))
+            BusyButton("Unlock", s.busy, go)
+            if (warden.pinEnabled) TextButton(onClick = { usePin = true }) { Text("Use PIN") }
+        }
         if (bio && activity != null) {
             Spacer(Modifier.height(8.dp))
             androidx.compose.material3.OutlinedButton(onClick = { bio = BiometricPrompts.unlock(activity, warden) },

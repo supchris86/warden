@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +58,8 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -248,7 +251,9 @@ private fun VaultList(
         floatingActionButton = {
             var menu by remember { mutableStateOf(false) }
             Box {
-                ExtendedFloatingActionButton(onClick = { menu = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New item") })
+                ExtendedFloatingActionButton(onClick = { menu = true }, shape = RoundedCornerShape(28.dp),
+                    containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                    icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New item", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) })
                 DropdownMenu(menu, { menu = false }) {
                     ItemType.entries.forEach { t ->
                         DropdownMenuItem(text = { Text(t.label) }, leadingIcon = { Icon(typeStyle(t).first, null) }, onClick = { menu = false; onNew(t) })
@@ -269,9 +274,16 @@ private fun VaultList(
                     Text("Items in the trash are deleted for good after 30 days. Open one to restore it.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
                 }
-                items(shown, key = { it.id }) { item ->
-                    if (filter == "codes") CodeRow(warden, item) { onOpen(item.id) }
-                    else ItemRow(item, if (warden.showIcons) warden.serverUrl else null) { onOpen(item.id) }
+                itemsIndexed(shown, key = { _, it -> it.id }) { i, item ->
+                    val top = if (i == 0) 20.dp else 0.dp; val bottom = if (i == shown.lastIndex) 20.dp else 0.dp
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = if (i == 0) 8.dp else 0.dp)) {
+                        Column {
+                            if (filter == "codes") CodeRow(warden, item) { onOpen(item.id) }
+                            else ItemRow(item, if (warden.showIcons) warden.serverUrl else null) { onOpen(item.id) }
+                            if (i != shown.lastIndex) HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
                 }
                 item(key = "count") {
                     Text("${shown.size} item${if (shown.size == 1) "" else "s"}" + (if (s.lastSync > 0) " · synced ${DateUtils.getRelativeTimeSpanString(s.lastSync)}" else ""),
@@ -357,7 +369,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TypeIcon(item.type, 56)
+                    WebIcon(if (warden.showIcons) warden.serverUrl else null, item.host.takeIf { item.type == ItemType.LOGIN }, 56) { TypeIcon(item.type, 56) }
                     Column(Modifier.padding(start = 16.dp).weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleLarge)
                         val where = listOfNotNull(item.type.label, vault.folders.firstOrNull { it.id == item.folderId }?.name,
@@ -432,6 +444,29 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
             item.notes?.takeIf { it.isNotBlank() }?.let { n ->
                 item { Section(title = "Notes") { FieldRow(null, n, onCopy = { copy("Notes", n, item.type == ItemType.NOTE && item.reprompt) }) } }
             }
+            if (item.attachmentList.isNotEmpty()) item {
+                var opening by remember { mutableStateOf<String?>(null) }
+                Section(title = "Attachments") {
+                    item.attachmentList.forEach { att ->
+                        FieldRow(att.sizeName ?: "", att.fileName, extra = {
+                            if (opening == att.id) CircularProgressIndicator(Modifier.size(24.dp).padding(end = 4.dp), strokeWidth = 2.dp)
+                            else IconButton(onClick = {
+                                if (item.reprompt && !unlocked) { askPassword = true; return@IconButton }
+                                opening = att.id
+                                act {
+                                    try {
+                                        val f = warden.openAttachment(item, att)
+                                        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", f)
+                                        val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+                                        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        context.startActivity(Intent.createChooser(view, att.fileName))
+                                    } finally { opening = null }
+                                }
+                            }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open") }
+                        })
+                    }
+                }
+            }
             if (item.passwordHistory.isNotEmpty()) item {
                 var open by remember { mutableStateOf(false) }
                 Section(title = "Password history (${item.passwordHistory.size})") {
@@ -441,7 +476,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
             }
             item {
                 Text(listOfNotNull(item.revisionDate?.let { "Updated ${it.take(10)}" }, item.creationDate?.let { "created ${it.take(10)}" },
-                    if (item.attachments > 0) "${item.attachments} attachment${if (item.attachments == 1) "" else "s"} (open them in the web vault)" else null).joinToString(", "),
+                    null).joinToString(", "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -541,6 +576,18 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
     val account = warden.account
     val bioAvailable = remember { com.williamsfyi.warden.Biometric.available(context) }
     var icons by remember { mutableStateOf(warden.showIcons) }
+    var pinOn by remember { mutableStateOf(warden.pinEnabled) }
+    var pinDialog by remember { mutableStateOf(false) }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var exportReady by remember { mutableStateOf(false) }
+    val settingsScope = rememberCoroutineScope()
+    val saveExport = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) settingsScope.launch {
+            val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(com.williamsfyi.warden.vault.Export.json(s.vault).toByteArray()) } } }.isSuccess
+            android.widget.Toast.makeText(context, if (ok) "Vault exported. Keep the file safe; it isn't encrypted." else "Couldn't save the file", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     var shots by remember { mutableStateOf(warden.allowScreenshots) }
     val fingerprint = remember(s.vault) {
         val id = s.vault.userId; val pk = s.vault.publicKey
@@ -569,6 +616,10 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
                     } }
                     Switch(bio, { on -> if (on) enableBio() else { warden.disableBiometric(); bio = false } }, Modifier.padding(end = 16.dp))
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SettingRow("Unlock with PIN", if (pinOn) "On" else "Off", Icons.Rounded.Pin) { if (pinOn) { warden.disablePin(); pinOn = false } else pinDialog = true } }
+                    Switch(pinOn, { on -> if (on) pinDialog = true else { warden.disablePin(); pinOn = false } }, Modifier.padding(end = 16.dp))
+                }
                 SettingRow("Lock now", "Wipes your keys from memory", Icons.Rounded.Lock) { warden.lock() }
             }
             Section(title = "Appearance and privacy") {
@@ -596,6 +647,9 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp))
                 }
             }
+            Section(title = "Your data") {
+                SettingRow("Export vault", "A JSON file you can import into Bitwarden or Vaultwarden", Icons.Rounded.Download) { exportConfirm = true }
+            }
             Section(title = "About") {
                 FieldRow("Warden", "Version ${warden.appVersion}")
                 SettingRow("Source code", "github.com/supchris86/warden (GPL-3.0)", Icons.AutoMirrored.Rounded.OpenInNew) {
@@ -611,6 +665,13 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
     }
     if (lockPicker) Picker("Lock after", listOf(0, 1, 5, 15, 60, -1), lock, ::lockLabel, onPick = { lock = it; warden.lockMinutes = it; lockPicker = false }, onDismiss = { lockPicker = false })
     if (clipPicker) Picker("Clear copied passwords after", listOf(30, 60, 120, 0), clip, ::clipLabel, onPick = { clip = it; warden.clearClipboardSeconds = it; clipPicker = false }, onDismiss = { clipPicker = false })
+    if (pinDialog) PinDialog(onDismiss = { pinDialog = false }, onSet = { code ->
+        pinDialog = false
+        settingsScope.launch { runCatching { warden.enablePin(code) }.onSuccess { pinOn = true } }
+    })
+    if (exportConfirm) RepromptDialog(warden, onDone = { ok -> exportConfirm = false; if (ok) exportReady = true })
+    if (exportReady) ConfirmDialog("Export unencrypted?", "The file will hold every password in plain text. Store it somewhere safe and delete it when you're done.", "Export",
+        onConfirm = { exportReady = false; saveExport.launch("warden-export-${java.time.LocalDate.now()}.json") }, onDismiss = { exportReady = false })
     if (confirmSignOut) ConfirmDialog("Sign out of Warden?", "Your vault stays on your server. Warden removes its copy from this phone.", "Sign out",
         onConfirm = { confirmSignOut = false; warden.signOut() }, onDismiss = { confirmSignOut = false })
 }
@@ -711,4 +772,25 @@ private fun CodeRow(warden: Warden, item: VaultItem, onOpen: () -> Unit) {
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
+}
+
+
+@Composable
+private fun PinDialog(onDismiss: () -> Unit, onSet: (String) -> Unit) {
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    val ok = a.length >= 4 && a == b
+    AlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Rounded.Pin, null) }, title = { Text("Set a PIN") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("4 to 12 digits. Five wrong tries and Warden asks for your master password instead.")
+                OutlinedTextField(a, { if (it.all(Char::isDigit) && it.length <= 12) a = it }, label = { Text("PIN") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                OutlinedTextField(b, { if (it.all(Char::isDigit) && it.length <= 12) b = it }, label = { Text("PIN again") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    isError = b.isNotEmpty() && a != b)
+            }
+        },
+        confirmButton = { TextButton(enabled = ok, onClick = { onSet(a) }) { Text("Set PIN") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }

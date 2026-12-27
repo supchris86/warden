@@ -40,6 +40,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Trash**: restore items, or delete them for good.
 - **Folders**: create, rename and delete them.
 - **QR codes**: scan one to add an authenticator key.
+- **Attachments**: open an item's files; they're decrypted on the phone and removed when Warden locks.
+- **Export**: an unencrypted JSON file in the format Bitwarden and Vaultwarden import (asks for your master password first).
 
 **Tools**
 - **Generator**:
@@ -54,7 +56,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Fingerprint phrase**: the five-word phrase to compare with the web vault's.
 
 **Security**
-- **Unlocking**: biometric unlock (Android Keystore), and auto-lock after a time you choose.
+- **Unlocking**: biometric unlock (Android Keystore), a PIN (Argon2id; five wrong tries removes it), and auto-lock after a time you choose.
 - **Master password re-prompt** for items marked to ask for it.
 - **Clipboard**: copied passwords are marked sensitive and cleared after a set time.
 - **Screenshots** are blocked unless you allow them. Nothing is backed up.
@@ -111,6 +113,7 @@ On the phone:
 ## Autofill and passkeys
 
 **Autofill**
+- Suggestions show in the drop-down, and in the keyboard's suggestion strip on Android 11+.
 - While the vault is open, Warden offers matching logins for apps (`androidapp://`) and sites.
 - While it's locked, it offers **Unlock Warden**. **Search Warden** lets you pick any login.
 - When you pick a login with a 2-step key, its code is copied.
@@ -153,6 +156,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.5.0 | PIN unlock, attachments, keyboard autofill suggestions, vault export; screenshot-checked polish (cyan chips, matching buttons, list cards, item icons) |
 | 0.4.1 | New shield-and-padlock icon; full write-up |
 | 0.4.0 | Home screen in Geist with quick cards and folding sections; Warden's own colours |
 | 0.3.0 | Slim search, icons, verification codes, trash, clone, folders, collections, Send, password health, username generator, history, QR scan, fingerprint |

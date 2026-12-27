@@ -47,7 +47,8 @@ private fun geistTypography(): Typography {
 /** Warden's own palette: deep slate with cyan, and a soft grey-white in light mode. */
 private val Dark = darkColorScheme(
     primary = Color(0xFF4DD0E1), onPrimary = Color(0xFF00242A), primaryContainer = Color(0xFF00525E), onPrimaryContainer = Color(0xFFB2EBF2),
-    secondary = Color(0xFF80CBC4), background = Color(0xFF0D1012), onBackground = Color(0xFFE8ECEE),
+    secondary = Color(0xFF80CBC4), secondaryContainer = Color(0xFF0E3A41), onSecondaryContainer = Color(0xFFB2EBF2),
+    tertiary = Color(0xFF4DD0E1), background = Color(0xFF0D1012), onBackground = Color(0xFFE8ECEE),
     surface = Color(0xFF0D1012), onSurface = Color(0xFFE8ECEE), onSurfaceVariant = Color(0xFF9AA5AB),
     surfaceContainerLowest = Color(0xFF0A0C0E), surfaceContainerLow = Color(0xFF13171A), surfaceContainer = Color(0xFF171C1F),
     surfaceContainerHigh = Color(0xFF1E2427), surfaceContainerHighest = Color(0xFF262D31),
@@ -56,7 +57,8 @@ private val Dark = darkColorScheme(
 
 private val Light = lightColorScheme(
     primary = Color(0xFF00838F), onPrimary = Color.White, primaryContainer = Color(0xFFCDF3F7), onPrimaryContainer = Color(0xFF00363D),
-    secondary = Color(0xFF00897B), background = Color(0xFFF2F5F6), onBackground = Color(0xFF14191C),
+    secondary = Color(0xFF00897B), secondaryContainer = Color(0xFFCDF3F7), onSecondaryContainer = Color(0xFF00363D),
+    tertiary = Color(0xFF00838F), background = Color(0xFFF2F5F6), onBackground = Color(0xFF14191C),
     surface = Color(0xFFF2F5F6), onSurface = Color(0xFF14191C), onSurfaceVariant = Color(0xFF5C676D),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFA), surfaceContainer = Color.White,
     surfaceContainerHigh = Color(0xFFE9EEF0), surfaceContainerHighest = Color(0xFFE1E7EA),

@@ -195,6 +195,12 @@ object WardenCrypto {
         return try { c.doFinal(enc.data) } catch (e: javax.crypto.BadPaddingException) { throw CryptoException("Couldn't decrypt (wrong key)") }
     }
 
+    /** A file's bytes: one byte of type (2), the 16-byte IV, the 32-byte MAC, then the data (an "EncArrayBuffer"). */
+    fun decryptFile(b: ByteArray, key: SymmetricKey): ByteArray {
+        if (b.size < 49 || b[0].toInt() != 2) throw CryptoException("Unsupported file encryption")
+        return decrypt(EncString(2, b.copyOfRange(1, 17), b.copyOfRange(49, b.size), b.copyOfRange(17, 49)), key)
+    }
+
     fun decryptString(s: String, key: SymmetricKey): String = String(decrypt(EncString.parse(s), key), Charsets.UTF_8)
 
     fun encrypt(plain: ByteArray, key: SymmetricKey): EncString {

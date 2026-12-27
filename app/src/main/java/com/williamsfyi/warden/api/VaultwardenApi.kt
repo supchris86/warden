@@ -144,6 +144,22 @@ class VaultwardenApi(
 
     fun deleteSend(token: String, id: String) { text(call(authed("/api/sends/$id", token).delete()), "Couldn't delete the Send") }
 
+    /** Where to download an attachment (Vaultwarden answers with a short-lived link). */
+    fun attachmentInfo(token: String, cipherId: String, attachmentId: String): JSONObject =
+        VaultReader.parse(text(call(authed("/api/ciphers/$cipherId/attachment/$attachmentId", token).get()), "Couldn't find the attachment"))
+
+    /** The attachment file, still encrypted. */
+    fun download(url: String, token: String): ByteArray {
+        val full = if (url.startsWith("http")) url else base + (if (url.startsWith("/")) url else "/$url")
+        val b = Request.Builder().url(full)
+        if (full.startsWith(base)) b.header("Authorization", "Bearer $token")
+        val res = try { http.newCall(b.build()).execute() } catch (e: IOException) { throw ApiException(networkMessage(e)) }
+        res.use {
+            if (!it.isSuccessful) throw ApiException("Couldn't download the attachment (${it.code})", it.code)
+            return it.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
     private fun text(res: Response, what: String): String = res.use {
         val t = it.body?.string().orEmpty()
         if (!it.isSuccessful) throw ApiException(errorMessage(t)?.let { m -> "$what: $m" } ?: "$what (the server answered ${it.code})", it.code)

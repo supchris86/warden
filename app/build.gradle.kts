@@ -13,8 +13,8 @@ android {
         applicationId = "com.williamsfyi.warden"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.4.1"
+        versionCode = 8
+        versionName = "0.5.0"
     }
 
     buildTypes {
@@ -49,6 +49,7 @@ dependencies {
     implementation(libs.bouncycastle)
     implementation(libs.biometric)
     implementation(libs.credentials)
+    implementation(libs.autofill)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
