@@ -1,0 +1,104 @@
+{
+ "email": "Chris@Example.com",
+ "password": "correct horse battery staple \u00fc",
+ "pbkdf2": {
+  "iterations": 600000,
+  "masterKey": "VCF6pWuk++cXm/42VYgXUG3yE4cubg+Vl1oqNzTTY5Y=",
+  "hash": "h7qwG7Q/ZpocU4RVfCYF0FUrLgGrl8TrhntF1LBUFe4=",
+  "encKey": "sD0EXXk2vuIxm6buUJPGn8Xd5eoqHQG3u9Dy3RWSBVA=",
+  "macKey": "1YyKKMmpNEtoXvWhLzRwKV3tVy746umhYn9tD9G25cw="
+ },
+ "argon2": {
+  "iterations": 3,
+  "memory": 64,
+  "parallelism": 4,
+  "masterKey": "K25qrvL/8D8QbMOQ1dmWUh/vwd9kx5v3V788ndJV6uk="
+ },
+ "protectedUserKey": "2.E+eqEDnqewzmSdAQTrL9kQ==|SFendJq+kzKC9zM4zCOxo6uv28WdXqpZfwEuFTLtLdVLf4M3m+87D3Q3As/edrXeRLs1cQzyC0cH/bKyUmMeaJOyw+5rYvuwtBBXp3gx53Q=|E7wu5Y4iQgSpOvaMk9n/ABoXLDhVN8Lord41Lj3lGss=",
+ "userKey": "sslrLrcFQrrx4YYCAitAi1ZJ+zaiEuqzSWO6Kd6Fk5yovIEYEhfiEyNdTMi2ypOUejVS1o34pa/vaTpyF9kGfg==",
+ "sync": {
+  "Profile": {
+   "Email": "chris@example.com",
+   "Name": "Chris",
+   "Key": "2.E+eqEDnqewzmSdAQTrL9kQ==|SFendJq+kzKC9zM4zCOxo6uv28WdXqpZfwEuFTLtLdVLf4M3m+87D3Q3As/edrXeRLs1cQzyC0cH/bKyUmMeaJOyw+5rYvuwtBBXp3gx53Q=|E7wu5Y4iQgSpOvaMk9n/ABoXLDhVN8Lord41Lj3lGss=",
+   "PrivateKey": "2./lfpSEjix/7bxF96RNeqKg==|Dc4dr6eWmQBqC0l23f4N/QT7CNF+BZuoCuAvPfrWAiPENFcXxbViYZV3Xqq9kNNXqum60w3WdtoysCU3LHktxRr7WX8Qg/0iuBsRX9/5+ZZxTViHFuxe5UnA9vzN25Yv3u2VCvmo9zhDG2T3dfDlJ9RGSRy+f0vkDjahGKvAGGSWhMexRBgM05EViAYtMZKsGm93PTgH4fjxqPeuCOhjlb+JGfMx+2xVzJskGzmSZV7+4QIDPcif5pAnD9LYf53Hmgf+BHrWqetIt2ZgBwbJOP7FgXSoc9xE7OI3ohBhxyRvGd17cS7107hPL017p1rkCJ7LBu4jaoGQmNmy/TBd4lrUyCidtUca79ZiLf+2O3TDlklct3D3QkYNRlDBhdcWp7C/35aG5pomikpvafUWLOYTyNerGQB9ZFIB+fAggwD4wxJPQcKTkPXEBv8xaPLvKAVqHyKlfEUPJFuUczD0oLxPY6aOn2H/CPASFSg+UgsL/p03kMBK4gpC23umuePOlpPci6SguOveYSqKXColuxYjN2w9yTDXhqy55Mv9wazy47YfUC2V47e6wMzY0Y5p+iOJj9BqPIcvjr6PNdeRy+UyfC2rN0pEZPFp0YsqXkgGrV9EoRA06P6FE2SUh5bL1SEzT7IsTYplwdh1eOpmYWV25h3OdPk7ezuJoITsAzrj0cMIUm+3YDmLUbCy6AxZBgPRM2sDVZXRwQbUVUg3vse74N6e1iYGkSURhJnkcycjgvDG7gTl9IBeu957OP5Pm4pnQJGUVjzbTQI9t0JZ4mCQuVcZh5FXEwsxAuNakUjnndLvp3f+z1xoo8aBYYlD0Wl5saEnWYWq1iKFpOYiK0EsjWQbMHGsajkHefF/IZ4DkNgIokxJ8KHl7BUdz3hxBZkk/dMY9lssPCPdptyxtSUvfq6plG9LIHurwduI6HxjAk7UsRviPSfJ048WZE839371PYiWWIpHknfoSZL9ZuGVTuZOx0wpvQsPmd6XYmNnfeZl2IB1F1kLWz1YC6yvWmJ/yQ7aBtJhwNt7IblbrCOvs9xzuruvu1WH5zs8PObH7me5/W0qTZdTAYtpXVSv8J6Z65YeELTzs0C8766TaPXj2GRQeCh83SJJxZdA5ZTvzSJ4fQ3yP2L8kkUzNPTt93XxQq7XQyYYIfr27imHGulyHkZHwtXZfPtTE56l/ZFoR7nSdkRqkgZ8jcVvfetTJ3PhwRPo/+sw7hRs0Iua5HmCYBQ/xZlsZul/xKIbpdBHVHRYLuxgZl0tCigjosux5zTl6zJiEt9xCIA+eTFdDI9WHfnXILS7GznR8ZMjwT3KaAUbS+VHeHc1zE+1iMdBrYpgrK9VVuuA5Kt8zfh9BlIeFuRNVeXR4a3saaeSofLUYcb7wblecxOu2kbmGo5aVeolP9IaSBnMEC1Bt8XumYQzE5DGSuIRur6L7BnAGWEhj1alryiSNCd/oU4aOf9JPAlIvHA5OlOKJGew0YtwiI+NAuK16q5EIHUrOB50L9vR1ORud8Nj4vtyenY9/hSRitC6ClDerpwqDj8GX9tQGnZ3TAijLDvdYxXtnbQ8soXsUrza7HhPJXUScHt770fle63kZc80rwanX/1GkTYBhFClQRO5u2WVFtZ4p2Ht6BE=|MwHljtuV2fI2mJwTVfd7wfMZ/0dDRaRYSuB+uE006g4=",
+   "Organizations": [
+    {
+     "Id": "org1",
+     "Name": "Family",
+     "Key": "4.N9WZ3JX81x+4JAS/UPPr944whfCyiCU/JU997tXiWTvd5BOEChiC7e2AAZDdq/SmNWkW2lukgzcwlCaz9SznWx1rq8KM2HDsYKlvMsK65y9XftDRq8C3F1tyFF4UtE8Nxh/R3xx7bov4L4zz7jlMt/SpdXTZFA1e5dVLE2XmhKDPMoJFVuQ4NKbYEV6FGE73/lOnBBhpqAFqW1B+xBad40qcDrWcL1lkP1mX2Ay5kZPVD2lnDUqWk5RYzwHNT1wNy917QjLRObmLteWu6RKIi/aZzTTEhuz0jGTxciJvvLZ/PWo5vEwtyERK3DT13px/96ayGAilS3OQKVUeoZ2EeQ=="
+    }
+   ]
+  },
+  "Folders": [
+   {
+    "Id": "f1",
+    "Name": "2.fgqYQKXBN4swduV3wAk/Lg==|1MM1sV3ZFOUsyq7eL7FwkQ==|LtyNXZUBuuxAE/V1HAA3kEvtQ1jYButYZm3QOYGY0CY="
+   }
+  ],
+  "Ciphers": [
+   {
+    "Id": "c1",
+    "Type": 1,
+    "FolderId": "f1",
+    "OrganizationId": null,
+    "Favorite": true,
+    "Reprompt": 0,
+    "Key": null,
+    "Name": "2.1YUkL6n9+W3nxD762wnSzg==|3pv8dfYQHdbR5Vz26EZ0Zw==|/evjCnY5MtVWTXyTPeuMCdFgP23dkCTK3UkHy6qBHdM=",
+    "Notes": "2.PpYG45D1sG6cXhw41O1Sng==|L1nuS9WwaeHJYRZt00uh1GXb3DcVhPoJpLv5Pci76uc=|/7biWzVWozLIf8svLDz8HcFFydSWhj2DS8hZ4IGQPU8=",
+    "Login": {
+     "Username": "2.C8/8pS2/CKdtKzYN7NGWLQ==|QzJiuUa7bhbxcJnb05PACA==|IFXlEo1U0AuO/eromb45cIolfGEkjVmrfvVVFsoKnlM=",
+     "Password": "2.qIfSs1G1VKfEX3lCXRllFg==|6odRgOlNxbP4QCYGd8DxUg==|R+OfwnPjju04svgAwO3LQuAJKd+ctmNl0CZ2k54N8Vo=",
+     "Totp": "2.YbaXXX3rscfWBjRKfi0Yww==|hRc4dXsxG6jXa1kavYHWTTN06xJXsgjaOXgd/BZAK+4jZPnTHwHBUKCIx3TPyzM+|OJwuUSXDCoZstZYdmKYHliW9ObP+5F3vGPYxIjuu0sw=",
+     "Uris": [
+      {
+       "Uri": "2.9+FuAn59JBFxVEfMSegEcg==|Uxjea68cm9ITpinAQVtpL32NuFhbSluHRd/L4/iS2xE=|0xnzK2BiTV2eIcTO4m0/2/Q7cathEyprCJgMS/V16O0=",
+       "Match": null
+      }
+     ],
+     "Fido2Credentials": []
+    },
+    "Fields": [
+     {
+      "Name": "2.n0ixkRSofXqbNmCq1IYmSw==|4YGCp5dz0/WTmzMdhpCnqQ==|6T5RnPrCMWBOCeLUVTB7Jzod+ahX7SM0gK3QhIPjc+o=",
+      "Value": "2.ath7fwZ0wocGZIdFJpaikA==|Oe7YwCI6OpvYke8iGfnKAw==|24oxE9k3FvIpkA9oxsGWvLYPPZ3MJ/4UEuuHA3jivus=",
+      "Type": 1
+     }
+    ],
+    "PasswordHistory": [
+     {
+      "Password": "2.35NzRFj5EPQUHq4oQpQIGw==|XaN8zMt/Tfoyhc80RnsEdA==|S2E7hKHvVvID66vgS4GoNi+7MaZvGYbhY9/8wKDDX3U=",
+      "LastUsedDate": "2026-01-01T00:00:00Z"
+     }
+    ],
+    "Attachments": null,
+    "DeletedDate": null
+   },
+   {
+    "Id": "c2",
+    "Type": 3,
+    "OrganizationId": "org1",
+    "Key": "2.oQlKZNWN91Y26xTencY5rg==|70yBDZWoJP+RnOxpaiaO0gCmctChcD+29kQa/VCqr1pX9SX4VfWldmkmKzk6oSTN50v3lcASjeQGe/5JiMteNuR+2GgLjEiN9iXE2b0FkQw=|N8IgZ0oGbXhvDhlaZQ6YrZ3OPkm0m5FIthG/HO9K9uI=",
+    "Name": "2.TYEetHhgjs6Gz2bNSFVhpA==|sdTXzcqsoJ64nTD1MlxuFw==|1yifGPy00Q9xl2TnDiO25wApzAf3WJu3VbN0/M0gCmg=",
+    "Card": {
+     "CardholderName": "2.9k0ppe/cSF2XYVGpfRIPHA==|J5AJ++dWtLBppM2ZNF3wGA==|alEqQLBVbImHzFj6+CsHIc2s/+Pu7OagMWU9CbihOEM=",
+     "Brand": "2.XzTG+NbKZkYR+B5K6vNDBw==|ee6ZnKrfH8vJ7u0FsYcxAQ==|aLiqPU5GHqjROu0KGUwmmhf7RfLluQnOD57n1omBGyk=",
+     "Number": "2.ufmX9MHJdioWHrL3yMNN1w==|OPf7IxYwNcgBslqPp9ss6nvXos3YLdRWylbTgfY0tbo=|C9bpxGQqw68grkxvswbsrm/HURl+3lzoviBqLrOR7Cw=",
+     "ExpMonth": "2.CnJuBGcRot/aizUy5AXgzQ==|qxvV4SB2y6lAy+mYil1jHw==|Z9WEsHDX0iVu7bb4yJ2r209Wg4bJ/A/mSMrYyc0W8B8=",
+     "ExpYear": "2.dI/BCDCUhQs1gCqap3Sn3Q==|zagzdZyl4iFNp0pcn6Nvvg==|TVntCibFPHk62d7RsPBB1BUh7ai9ODlA0pDxwAR5mQg=",
+     "Code": "2.GN+OoY6rPUY9o2wUsjrzSw==|00jEplM75a7vUruVXPfHAw==|vIaG7yy0kpM62uqEuZ//7WtW+RDHHpuZKMLAQFKcdSg="
+    }
+   },
+   {
+    "Id": "c3",
+    "Type": 2,
+    "Name": "2.DonacBq9qpCIX9bdSfY8ZA==|lQR33IcMj+bYRvyEa+/hDg==|1dlVeGO2/rDNiHlI3ChGceWqJEV27/uAkHIcZNt9wcI=",
+    "Notes": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "SecureNote": {
+     "Type": 0
+    }
+   }
+  ]
+ }
+}

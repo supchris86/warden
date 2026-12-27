@@ -1,0 +1,188 @@
+/*
+ * Warden - a Vaultwarden client for Android.
+ * Copyright (C) 2026 supchris86. Licensed under the GNU GPL v3 (see LICENSE).
+ */
+package com.williamsfyi.warden.api
+
+import com.williamsfyi.warden.crypto.WardenCrypto
+import com.williamsfyi.warden.vault.VaultReader
+import com.williamsfyi.warden.vault.str
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * The parts of Vaultwarden's API (the Bitwarden server API) that Warden uses: prelogin, sign in with 2-step
+ * verification, token refresh and the vault sync. Everything goes over HTTPS; the server only ever sees the master
+ * password hash, never the master password.
+ */
+class VaultwardenApi(
+    serverUrl: String,
+    private val deviceId: String,
+    private val deviceName: String,
+    private val appVersion: String,
+    private val http: OkHttpClient = defaultClient(),
+) {
+    val base: String = normaliseServer(serverUrl)
+
+    sealed class TokenResult {
+        data class Success(
+            val accessToken: String, val refreshToken: String?, val expiresIn: Long,
+            val protectedUserKey: String?, val kdf: WardenCrypto.KdfParams?, val rememberToken: String?,
+        ) : TokenResult()
+        /** Providers by number: 0 authenticator app, 1 email, 3 YubiKey OTP, 7 FIDO2/passkey... [emailHint] for 1. */
+        data class TwoFactor(val providers: List<Int>, val emailHint: String?) : TokenResult()
+        data class Failure(val message: String, val status: Int) : TokenResult()
+    }
+
+    class ApiException(message: String, val status: Int = 0) : IOException(message)
+
+    fun prelogin(email: String): WardenCrypto.KdfParams {
+        val body = JSONObject().put("email", email.trim().lowercase()).toString().toRequestBody(JSON)
+        var res = call(Request.Builder().url("$base/identity/accounts/prelogin").post(body))
+        if (res.code == 404) { res.close(); res = call(Request.Builder().url("$base/api/accounts/prelogin").post(body)) }
+        res.use {
+            val text = it.body?.string().orEmpty()
+            if (!it.isSuccessful) throw ApiException(errorMessage(text) ?: "The server answered ${it.code}", it.code)
+            val j = VaultReader.parse(text)
+            return WardenCrypto.KdfParams(
+                type = j.optInt("kdf", WardenCrypto.KDF_PBKDF2),
+                iterations = j.optInt("kdfIterations", 600000),
+                memoryMiB = if (j.isNull("kdfMemory")) null else j.optInt("kdfMemory"),
+                parallelism = if (j.isNull("kdfParallelism")) null else j.optInt("kdfParallelism"),
+            )
+        }
+    }
+
+    /**
+     * Signs in with the master password hash. With [twoFactorProvider] and [twoFactorToken] it finishes a 2-step
+     * sign-in; provider 5 with a saved remember token skips the 2-step on a device that was remembered.
+     */
+    fun login(email: String, passwordHash: String, twoFactorProvider: Int? = null, twoFactorToken: String? = null, remember: Boolean = false): TokenResult {
+        val form = FormBody.Builder()
+            .add("grant_type", "password")
+            .add("username", email.trim().lowercase())
+            .add("password", passwordHash)
+            .add("scope", "api offline_access")
+            .add("client_id", "mobile")
+            .add("deviceType", DEVICE_TYPE)
+            .add("deviceIdentifier", deviceId)
+            .add("deviceName", deviceName)
+        if (twoFactorProvider != null && twoFactorToken != null) {
+            form.add("twoFactorToken", twoFactorToken).add("twoFactorProvider", twoFactorProvider.toString())
+                .add("twoFactorRemember", if (remember) "1" else "0")
+        }
+        val req = Request.Builder().url("$base/identity/connect/token").post(form.build())
+            .header("Auth-Email", WardenCrypto.b64url(email.trim().lowercase().toByteArray()))
+        call(req).use { res -> return tokenResult(res) }
+    }
+
+    fun refresh(refreshToken: String): TokenResult {
+        val form = FormBody.Builder().add("grant_type", "refresh_token").add("client_id", "mobile").add("refresh_token", refreshToken).build()
+        call(Request.Builder().url("$base/identity/connect/token").post(form)).use { res -> return tokenResult(res) }
+    }
+
+    /** Asks the server to email a 2-step code (provider 1). */
+    fun sendEmailCode(email: String, passwordHash: String) {
+        val body = JSONObject().put("email", email.trim().lowercase()).put("masterPasswordHash", passwordHash)
+            .put("deviceIdentifier", deviceId).toString().toRequestBody(JSON)
+        call(Request.Builder().url("$base/api/two-factor/send-email-login").post(body)).use {
+            if (!it.isSuccessful) throw ApiException(errorMessage(it.body?.string().orEmpty()) ?: "Couldn't send the code (${it.code})", it.code)
+        }
+    }
+
+    /** The whole vault, still encrypted. */
+    fun sync(accessToken: String): String {
+        val req = Request.Builder().url("$base/api/sync?excludeDomains=true").get().header("Authorization", "Bearer $accessToken")
+        call(req).use {
+            val text = it.body?.string().orEmpty()
+            if (!it.isSuccessful) throw ApiException(errorMessage(text) ?: "The server answered ${it.code}", it.code)
+            return text
+        }
+    }
+
+    private fun call(builder: Request.Builder): Response {
+        val req = builder
+            .header("Accept", "application/json")
+            .header("Device-Type", DEVICE_TYPE)
+            .header("Bitwarden-Client-Name", "mobile")
+            .header("Bitwarden-Client-Version", CLIENT_VERSION)
+            .header("User-Agent", "Warden/$appVersion (Android)")
+            .build()
+        return try { http.newCall(req).execute() } catch (e: IOException) { throw ApiException(networkMessage(e)) }
+    }
+
+    private fun tokenResult(res: Response): TokenResult {
+        val text = res.body?.string().orEmpty()
+        val j = runCatching { VaultReader.parse(text) }.getOrNull()
+        if (res.isSuccessful && j != null && j.str("access_token") != null) {
+            val kdf = runCatching {
+                if (j.has("kdf")) WardenCrypto.KdfParams(j.optInt("kdf"), j.optInt("kdfIterations"),
+                    if (j.isNull("kdfMemory")) null else j.optInt("kdfMemory"), if (j.isNull("kdfParallelism")) null else j.optInt("kdfParallelism")) else null
+            }.getOrNull()
+            return TokenResult.Success(j.str("access_token")!!, j.str("refresh_token"), j.optLong("expires_in", 3600),
+                j.str("key"), kdf, j.str("twoFactorToken"))
+        }
+        if (j != null && j.has("twoFactorProviders")) {
+            val raw = j.optJSONArray("twoFactorProviders")
+            val providers = buildList { if (raw != null) for (i in 0 until raw.length()) raw.optString(i).toIntOrNull()?.let(::add) }
+            val p2 = j.optJSONObject("twoFactorProviders2")
+            val emailHint = p2?.optJSONObject("1")?.let { it.str("email") ?: it.str("Email") }
+            return TokenResult.TwoFactor(providers, emailHint)
+        }
+        return TokenResult.Failure(errorMessage(text) ?: "Sign-in failed (${res.code})", res.code)
+    }
+
+    companion object {
+        /** Android, in the Bitwarden server's device type list. */
+        const val DEVICE_TYPE = "0"
+        /** The Bitwarden client version Warden's features line up with; Vaultwarden uses it to pick what it sends. */
+        const val CLIENT_VERSION = "2025.12.0"
+        private val JSON = "application/json; charset=utf-8".toMediaType()
+
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false)
+            .build()
+
+        /** "vault.example.com/" -> "https://vault.example.com". Plain http isn't allowed (Android blocks it too). */
+        fun normaliseServer(input: String): String {
+            var s = input.trim()
+            require(s.isNotEmpty()) { "Enter your server's address" }
+            s = s.substringBefore('#').substringBefore('?')
+            if (!s.contains("://")) s = "https://$s"
+            require(s.startsWith("https://", ignoreCase = true)) { "The server address must start with https://" }
+            s = s.trimEnd('/')
+            // People often paste the web vault's address; the API lives at the server's root.
+            for (suffix in listOf("/#", "/login", "/vault")) if (s.endsWith(suffix)) s = s.removeSuffix(suffix).trimEnd('/')
+            val host = runCatching { java.net.URI(s).host }.getOrNull()
+            require(!host.isNullOrBlank()) { "That doesn't look like a server address" }
+            return s
+        }
+
+        fun errorMessage(body: String): String? {
+            val j = runCatching { VaultReader.parse(body) }.getOrNull() ?: return null
+            j.optJSONObject("errorModel")?.str("message")?.let { return it }
+            j.str("message")?.let { return it }
+            return when (j.str("error_description")) {
+                "invalid_username_or_password" -> "Email or master password is incorrect"
+                null -> j.str("error")
+                else -> j.str("error_description")
+            }
+        }
+
+        fun networkMessage(e: IOException): String = when (e) {
+            is java.net.UnknownHostException -> "Couldn't find that server. Check the address, and that Tailscale or your VPN is on if it needs one."
+            is javax.net.ssl.SSLException -> "The server's HTTPS certificate wasn't trusted."
+            is java.net.SocketTimeoutException -> "The server took too long to answer."
+            is java.net.ConnectException -> "Couldn't connect to the server."
+            else -> e.message ?: "Network error"
+        }
+    }
+}

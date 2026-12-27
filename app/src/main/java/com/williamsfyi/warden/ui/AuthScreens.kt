@@ -1,0 +1,226 @@
+/*
+ * Warden - a Vaultwarden client for Android.
+ * Copyright (C) 2026 supchris86. Licensed under the GNU GPL v3 (see LICENSE).
+ */
+package com.williamsfyi.warden.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GppGood
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.williamsfyi.warden.Screen
+import com.williamsfyi.warden.Warden
+
+@Composable
+fun WardenRoot(warden: Warden, screen: Screen) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        when (screen) {
+            Screen.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            is Screen.SignIn -> SignInScreen(warden, screen)
+            is Screen.TwoFactor -> TwoFactorScreen(warden, screen)
+            is Screen.Locked -> LockScreen(warden, screen)
+            is Screen.Unlocked -> VaultScreens(warden, screen)
+        }
+    }
+}
+
+@Composable
+private fun AuthFrame(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { content() }
+    }
+}
+
+@Composable
+fun WardenMark(size: Int = 72) {
+    Box(
+        Modifier.size(size.dp).background(WardenCyan.copy(alpha = 0.16f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.GppGood, null, tint = WardenCyan, modifier = Modifier.size((size * 0.45).dp)) }
+}
+
+@Composable
+private fun PasswordField(value: String, onChange: (String) -> Unit, label: String, onDone: () -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        trailingIcon = { IconButton(onClick = { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide" else "Show") } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun BusyButton(text: String, busy: Boolean, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text(text)
+    }
+}
+
+@Composable
+private fun ErrorText(error: String?) {
+    if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp).fillMaxWidth())
+}
+
+@Composable
+private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
+    var server by rememberSaveable(s.server) { mutableStateOf(s.server) }
+    var email by rememberSaveable(s.email) { mutableStateOf(s.email) }
+    var password by remember { mutableStateOf("") }
+    val go = { warden.signIn(server, email, password) }
+    AuthFrame {
+        Spacer(Modifier.height(32.dp))
+        WardenMark()
+        Text("Warden", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 16.dp))
+        Text("Sign in to your Vaultwarden server", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(28.dp))
+        OutlinedTextField(server, { server = it }, label = { Text("Server address") }, placeholder = { Text("https://vault.example.com") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            supportingText = { Text("Your Vaultwarden's https:// address") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        PasswordField(password, { password = it }, "Master password", go)
+        Spacer(Modifier.height(20.dp))
+        BusyButton("Sign in", s.busy, go)
+        ErrorText(s.error)
+        Spacer(Modifier.height(24.dp))
+        Text("Your master password never leaves this phone: Warden derives your keys here and sends the server only a hash of it.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+
+@Composable
+private fun TwoFactorScreen(warden: Warden, s: Screen.TwoFactor) {
+    BackHandler { warden.cancelSignIn() }
+    val supported = listOf(0, 1).filter { it in s.providers }
+    var provider by rememberSaveable { mutableIntStateOf(supported.firstOrNull() ?: -1) }
+    var code by remember { mutableStateOf("") }
+    var remember by rememberSaveable { mutableStateOf(true) }
+    val go = { warden.submitTwoFactor(provider, code, remember) }
+    AuthFrame {
+        Spacer(Modifier.height(32.dp))
+        WardenMark()
+        Text("2-step verification", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
+        Spacer(Modifier.height(16.dp))
+        if (supported.isEmpty()) {
+            Text("Your account uses a 2-step method Warden doesn't support yet (like a security key or Duo). Add an authenticator app or email to your account in the web vault, then sign in again.",
+                textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            OutlinedButton(onClick = { warden.cancelSignIn() }) { Text("Back") }
+            return@AuthFrame
+        }
+        if (supported.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(provider == 0, { provider = 0; code = "" }, label = { Text("Authenticator app") })
+            FilterChip(provider == 1, { provider = 1; code = "" }, label = { Text("Email") })
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (provider == 0) "Enter the 6-digit code from your authenticator app."
+            else if (s.codeSent) "We sent a code to ${s.emailHint ?: "your email"}."
+            else "Get a code by email${s.emailHint?.let { " at $it" } ?: ""}.",
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (provider == 1) TextButton(onClick = { warden.sendEmailCode() }, enabled = !s.busy) { Text(if (s.codeSent) "Send again" else "Send code") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(code, { code = it.filter { c -> c.isLetterOrDigit() }.take(10) }, label = { Text("Code") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = if (provider == 0) KeyboardType.Number else KeyboardType.Ascii, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { go() }), modifier = Modifier.fillMaxWidth())
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Checkbox(remember, { remember = it })
+            Text("Remember this phone")
+        }
+        Spacer(Modifier.height(12.dp))
+        BusyButton("Continue", s.busy, go)
+        ErrorText(s.error)
+        TextButton(onClick = { warden.cancelSignIn() }, modifier = Modifier.padding(top = 8.dp)) { Text("Cancel") }
+    }
+}
+
+@Composable
+private fun LockScreen(warden: Warden, s: Screen.Locked) {
+    var password by remember { mutableStateOf("") }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    val go = { warden.unlock(password); Unit }
+    AuthFrame {
+        Spacer(Modifier.height(56.dp))
+        WardenMark(88)
+        Text("Warden is locked", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 20.dp))
+        Text(s.email, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
+        Text(s.server.removePrefix("https://"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(28.dp))
+        PasswordField(password, { password = it }, "Master password", go)
+        Spacer(Modifier.height(16.dp))
+        BusyButton("Unlock", s.busy, go)
+        ErrorText(s.error)
+        Spacer(Modifier.height(24.dp))
+        TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") }
+    }
+    if (confirmSignOut) ConfirmDialog("Sign out of Warden?", "Your vault stays on your server. Warden removes its copy from this phone.", "Sign out",
+        onConfirm = { confirmSignOut = false; warden.signOut() }, onDismiss = { confirmSignOut = false })
+}
+
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
