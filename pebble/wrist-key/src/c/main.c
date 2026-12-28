@@ -57,7 +57,7 @@ static void send_action(const char *action, const char *code) {
 static void draw_padlock(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   int cx = b.size.w / 2, w = 46, h = 36;
-  int top = b.size.h / 2 - 6;
+  int top = b.size.h / 2 + 4;
   GColor ink = s_busy ? PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack)
                       : (s_ok ? PBL_IF_COLOR_ELSE(GColorIslamicGreen, GColorBlack) : PBL_IF_COLOR_ELSE(GColorRed, GColorBlack));
   graphics_context_set_stroke_color(ctx, ink);
@@ -65,7 +65,7 @@ static void draw_padlock(Layer *layer, GContext *ctx) {
   graphics_context_set_stroke_width(ctx, 5);
 
   // The shackle: lifted and swung open by s_anim/10 when unlocked.
-  int lift = s_open ? (s_anim * 10) / 10 : 0;
+  int lift = s_open ? (s_anim * 7) / 10 : 0;
   int r = 14;
   GRect arc = GRect(cx - r, top - 2 * r - 6 - lift, 2 * r, 2 * r);
   graphics_draw_arc(ctx, arc, GOvalScaleModeFitCircle, DEG_TO_TRIGANGLE(-90), DEG_TO_TRIGANGLE(90));
@@ -114,7 +114,7 @@ static void result_load(Window *w) {
   s_lock_layer = layer_create(GRect(0, PBL_IF_ROUND_ELSE(18, 6), b.size.w, 96));
   layer_set_update_proc(s_lock_layer, draw_padlock);
   layer_add_child(root, s_lock_layer);
-  int inset = PBL_IF_ROUND_ELSE(18, 6);
+  int inset = PBL_IF_ROUND_ELSE(28, 6);
   s_title = text_layer_create(GRect(inset, PBL_IF_ROUND_ELSE(112, 100), b.size.w - 2 * inset, 30));
   text_layer_set_font(s_title, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
   text_layer_set_text_alignment(s_title, GTextAlignmentCenter);
