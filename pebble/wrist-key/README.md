@@ -7,16 +7,28 @@ runs on every Pebble.
 Pebble  ──AppMessage──▶  phone (PebbleKit JS)  ──HTTPS over Tailscale──▶  Home Assistant  ──HASS.Agent──▶  PC
 ```
 
-**On the watch:** Unlock vault · Lock PC + vault · Vaultwarden (running, version, last backup, PC state) · Back up
+**On the watch:** Unlock vault · Sign-in code · Lock PC + vault · Vaultwarden (running, version, last backup, PC state) · Back up
 now · Auto-lock on/off. Unlocking asks for a short code you key in with Up/Down/Select. A double vibe and an opening
 padlock mean done; a long vibe means it didn't work, with the reason.
+
+**Approve sign-ins from your wrist.** Wrist Key and [Warden](../..) together work like Facebook's login approvals:
+
+1. On a computer, choose **Log in with device** on the Vaultwarden sign-in page.
+2. Your Pebble buzzes with **Are you trying to sign in?** from Warden (Settings → Sign-in approvals). Press **Approve**
+   or **Deny** right on the watch.
+3. If you sign in with your master password instead, open **Sign-in code** on the watch for Vaultwarden's two-step
+   code. It's worked out on the watch (30-second codes, RFC 6238), so it works even when your phone isn't nearby.
+
+To set up the code: in the Vaultwarden web vault go to Settings → Security → Two-step login → Authenticator app, copy
+the key under the QR code, and paste it into Wrist Key's settings in the Pebble app. The watch needs the right time,
+which it gets from your phone.
 
 ## What's stored where
 
 | Where | What |
 | --- | --- |
-| Watch | Nothing secret: the code length only. |
-| Phone (Pebble app settings) | Your Home Assistant address and the webhook ID. |
+| Watch | The code length, and your Vaultwarden two-step key if you add one (in the watch's app storage). |
+| Phone (Pebble app settings) | Your Home Assistant address and the webhook ID. The two-step key goes straight to the watch and isn't kept on the phone. |
 | Home Assistant `secrets.yaml` | The webhook ID and the unlock code. |
 | PC | Your Bitwarden master password, encrypted with Windows DPAPI (only your Windows account can read it). |
 

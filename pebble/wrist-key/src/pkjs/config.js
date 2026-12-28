@@ -20,5 +20,15 @@ module.exports = [
         "options": [ { "label": "No code", "value": "0" }, { "label": "4 digits", "value": "4" }, { "label": "6 digits", "value": "6" } ] }
     ]
   },
+  {
+    "type": "section",
+    "items": [
+      { "type": "heading", "defaultValue": "Sign-in code" },
+      { "type": "text", "defaultValue": "Your watch can show Vaultwarden's two-step code, like an authenticator app. In the Vaultwarden web vault, go to Settings, Security, Two-step login, Authenticator app, and copy the key (the letters under the QR code) here. To approve sign-ins with a tap instead, turn on Sign-in approvals in the Warden app: the requests appear on your Pebble with Approve and Deny." },
+      { "type": "input", "messageKey": "TOTP_TEXT", "label": "Two-step key", "description": "Saved on your watch, so codes work even when your phone is away. Leave empty to keep the one already there. Anyone holding your unlocked watch can read codes; your master password is still needed to sign in.",
+        "attributes": { "type": "password", "autocapitalize": "characters", "autocorrect": "off" } },
+      { "type": "toggle", "messageKey": "TOTP_REMOVE", "label": "Remove the key from my watch", "defaultValue": false }
+    ]
+  },
   { "type": "submit", "defaultValue": "Save" }
 ];

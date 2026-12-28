@@ -14,6 +14,23 @@ function send(dict) {
   Pebble.sendAppMessage(dict, function () {}, function () { setTimeout(function () { Pebble.sendAppMessage(dict); }, 500); });
 }
 
+/** "JBSW Y3DP EHPK 3PXP" or an otpauth:// link → the secret's bytes. Null when it isn't valid base32. */
+function base32(text) {
+  var t = String(text || '').trim();
+  var m = /[?&]secret=([^&]+)/i.exec(t);
+  if (m) t = decodeURIComponent(m[1]);
+  t = t.replace(/[\s=-]/g, '').toUpperCase();
+  if (!t) return [];
+  var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', bits = 0, value = 0, out = [];
+  for (var i = 0; i < t.length; i++) {
+    var v = alphabet.indexOf(t.charAt(i));
+    if (v < 0) return null;
+    value = (value << 5) | v; bits += 5;
+    if (bits >= 8) { out.push((value >>> (bits - 8)) & 0xFF); bits -= 8; }
+  }
+  return out.length && out.length <= 64 ? out : null;
+}
+
 function base(s) { return (s.url || '').replace(/\/+$/, ''); }
 
 function request(method, url, body, done) {
@@ -97,6 +114,13 @@ Pebble.addEventListener('webviewclosed', function (e) {
   function val(k) { return v[k] && v[k].value !== undefined ? v[k].value : v[k]; }
   var s = { url: String(val('HA_URL') || '').trim(), hook: String(val('WEBHOOK') || '').trim(), codeLen: parseInt(val('CODE_LEN') || '4', 10) || 0 };
   localStorage.setItem('wk', JSON.stringify(s));
-  send({ CODE_LEN: s.codeLen });
+  var msg = { CODE_LEN: s.codeLen };
+  var key = base32(val('TOTP_TEXT'));
+  // The key goes to the watch and isn't kept on the phone; the form shows it blank next time.
+  if (key && key.length) msg.TOTP_SECRET = key;
+  else if (val('TOTP_REMOVE') === true || val('TOTP_REMOVE') === 'true') msg.TOTP_CLEAR = 1;
+  else if (key === null) msg.RESULT_TEXT = "That two-step key isn't valid";
+  try { var c = JSON.parse(localStorage.getItem('clay-settings') || '{}'); delete c.TOTP_TEXT; delete c.TOTP_REMOVE; localStorage.setItem('clay-settings', JSON.stringify(c)); } catch (err) {}
+  send(msg);
   if (s.url && s.hook) act('status');
 });

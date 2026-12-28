@@ -6,6 +6,7 @@
  * phone, which calls your Home Assistant webhook. Home Assistant checks the code and tells your PC what to do.
  */
 #include <pebble.h>
+#include "totp.h"
 
 #define ACTION_UNLOCK "unlock"
 #define ACTION_LOCK "lock"
@@ -15,6 +16,8 @@
 #define ACTION_AUTOLOCK_OFF "autolock_off"
 
 #define MAX_CODE 6
+#define PERSIST_TOTP_KEY 10        // the two-step secret's bytes
+#define MAX_TOTP_KEY 64
 
 // ----- state -----
 
@@ -41,6 +44,12 @@ static char s_status_buf[160];
 
 static int s_autolock = -1;          // -1 unknown, 0 off, 1 on
 static char s_running[24] = "", s_version[24] = "", s_backup[32] = "", s_pc[24] = "";
+
+static Window *s_totp_win;
+static Layer *s_totp_layer;
+static uint8_t s_totp_key[MAX_TOTP_KEY];
+static int s_totp_len;               // 0 = not set up
+static char s_totp_buf[8];
 
 // ----- talking to the phone -----
 
@@ -217,13 +226,71 @@ static void status_unload(Window *w) { text_layer_destroy(s_status_text); s_stat
 
 // ----- menu -----
 
-enum { ROW_UNLOCK, ROW_LOCK, ROW_STATUS, ROW_BACKUP, ROW_AUTOLOCK, ROW_COUNT };
+// ----- the sign-in code (Vaultwarden two-step) -----
+
+static void totp_draw(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  int inset = PBL_IF_ROUND_ELSE(24, 8);
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, "Sign-in code", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                     GRect(inset, PBL_IF_ROUND_ELSE(22, 8), b.size.w - 2 * inset, 30), GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+  if (!s_totp_len) {
+    graphics_draw_text(ctx, "Add your Vaultwarden two-step secret in Wrist Key's settings on your phone.", fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                       GRect(inset, PBL_IF_ROUND_ELSE(58, 44), b.size.w - 2 * inset, 100), GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+    return;
+  }
+  time_t now = time(NULL);
+  int left = 30 - (int)(now % 30);
+  uint32_t code = totp_code(s_totp_key, s_totp_len, (uint64_t)now / 30, 6);
+  snprintf(s_totp_buf, sizeof s_totp_buf, "%03lu %03lu", (unsigned long)(code / 1000), (unsigned long)(code % 1000));
+  int cy = b.size.h / 2 - 22;
+  graphics_draw_text(ctx, s_totp_buf, fonts_get_system_font(FONT_KEY_LECO_32_BOLD_NUMBERS),
+                     GRect(0, cy, b.size.w, 40), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  // Time left: a bar that empties, red for the last five seconds.
+  int bw = b.size.w - 2 * PBL_IF_ROUND_ELSE(40, 20), bx = (b.size.w - bw) / 2, by = cy + 52;
+  graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack));
+  graphics_fill_rect(ctx, GRect(bx, by, bw, 6), 3, GCornersAll);
+  graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(left <= 5 ? GColorRed : GColorTiffanyBlue, GColorBlack));
+  graphics_fill_rect(ctx, GRect(bx, by, bw * left / 30, 6), 3, GCornersAll);
+#ifndef PBL_COLOR
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, GRect(bx + bw * left / 30, by + 1, bw - bw * left / 30, 4), 0, GCornerNone);
+#endif
+  char secs[24];
+  snprintf(secs, sizeof secs, "New code in %ds", left);
+  graphics_draw_text(ctx, secs, fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                     GRect(inset, by + 10, b.size.w - 2 * inset, 24), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+}
+
+static void totp_tick(struct tm *t, TimeUnits u) { if (s_totp_layer) layer_mark_dirty(s_totp_layer); }
+
+static void totp_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  s_totp_layer = layer_create(layer_get_bounds(root));
+  layer_set_update_proc(s_totp_layer, totp_draw);
+  layer_add_child(root, s_totp_layer);
+  tick_timer_service_subscribe(SECOND_UNIT, totp_tick);
+  light_enable_interaction();
+}
+static void totp_unload(Window *w) {
+  tick_timer_service_unsubscribe();
+  layer_destroy(s_totp_layer); s_totp_layer = NULL;
+  memset(s_totp_buf, 0, sizeof s_totp_buf);
+}
+
+static void totp_load_key(void) {
+  s_totp_len = persist_exists(PERSIST_TOTP_KEY) ? persist_read_data(PERSIST_TOTP_KEY, s_totp_key, MAX_TOTP_KEY) : 0;
+  if (s_totp_len < 0) s_totp_len = 0;
+}
+
+enum { ROW_UNLOCK, ROW_CODE, ROW_LOCK, ROW_STATUS, ROW_BACKUP, ROW_AUTOLOCK, ROW_COUNT };
 
 static uint16_t menu_rows(MenuLayer *m, uint16_t s, void *c) { return ROW_COUNT; }
 
 static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *i, void *c) {
   switch (i->row) {
     case ROW_UNLOCK: menu_cell_basic_draw(ctx, cell, "Unlock vault", "Bitwarden on your PC", NULL); break;
+    case ROW_CODE: menu_cell_basic_draw(ctx, cell, "Sign-in code", s_totp_len ? "Vaultwarden two-step" : "Set up on your phone", NULL); break;
     case ROW_LOCK: menu_cell_basic_draw(ctx, cell, "Lock PC + vault", "Lock screen and Bitwarden", NULL); break;
     case ROW_STATUS: menu_cell_basic_draw(ctx, cell, "Vaultwarden", s_running[0] ? s_running : "Status and last backup", NULL); break;
     case ROW_BACKUP: menu_cell_basic_draw(ctx, cell, "Back up now", "Vaultwarden add-on", NULL); break;
@@ -234,6 +301,7 @@ static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *i, void *c) {
 static void menu_select(MenuLayer *m, MenuIndex *i, void *c) {
   switch (i->row) {
     case ROW_UNLOCK: start_unlock(); break;
+    case ROW_CODE: window_stack_push(s_totp_win, true); break;
     case ROW_LOCK: show_result(true, false, false, "Locking", "Asking Home Assistant"); send_action(ACTION_LOCK, NULL); break;
     case ROW_STATUS: window_stack_push(s_status_win, true); send_action(ACTION_STATUS, NULL); break;
     case ROW_BACKUP: show_result(true, false, false, "Backing up", "This takes a minute"); send_action(ACTION_BACKUP, NULL); break;
@@ -267,6 +335,15 @@ static void inbox(DictionaryIterator *it, void *c) {
   Tuple *t;
   if ((t = dict_find(it, MESSAGE_KEY_CODE_LEN))) s_code_len = t->value->int32 > MAX_CODE ? MAX_CODE : (int)t->value->int32;
   if ((t = dict_find(it, MESSAGE_KEY_AUTOLOCK))) s_autolock = t->value->int32 ? 1 : 0;
+  // The two-step secret, decoded on the phone. Kept in the watch's storage so codes work without the phone.
+  if ((t = dict_find(it, MESSAGE_KEY_TOTP_SECRET)) && t->type == TUPLE_BYTE_ARRAY && t->length > 0 && t->length <= MAX_TOTP_KEY) {
+    memcpy(s_totp_key, t->value->data, t->length); s_totp_len = t->length;
+    persist_write_data(PERSIST_TOTP_KEY, s_totp_key, s_totp_len);
+  }
+  if ((t = dict_find(it, MESSAGE_KEY_TOTP_CLEAR)) && t->value->int32) {
+    memset(s_totp_key, 0, sizeof s_totp_key); s_totp_len = 0; persist_delete(PERSIST_TOTP_KEY);
+  }
+  if (s_totp_layer) layer_mark_dirty(s_totp_layer);
   copy_str(it, MESSAGE_KEY_RUNNING, s_running, sizeof s_running);
   copy_str(it, MESSAGE_KEY_VERSION, s_version, sizeof s_version);
   copy_str(it, MESSAGE_KEY_LAST_BACKUP, s_backup, sizeof s_backup);
@@ -305,6 +382,10 @@ static void demo_step(void *d) {
       snprintf(s_running, sizeof s_running, "Running"); snprintf(s_version, sizeof s_version, "1.35.2");
       snprintf(s_backup, sizeof s_backup, "Today 9:41 PM"); snprintf(s_pc, sizeof s_pc, "Unlocked");
       window_stack_push(s_status_win, true); break;
+    case 6: window_stack_pop(false);
+      // RFC 6238's test secret, so the screenshot shows a real-looking code.
+      memcpy(s_totp_key, "12345678901234567890", 20); s_totp_len = 20;
+      window_stack_push(s_totp_win, true); break;
     default: return;
   }
   app_timer_register(8000, demo_step, NULL);
@@ -319,6 +400,9 @@ static void init(void) {
   window_set_window_handlers(s_code_win, (WindowHandlers){ .load = code_load, .unload = code_unload });
   s_result_win = window_create();
   window_set_window_handlers(s_result_win, (WindowHandlers){ .load = result_load, .unload = result_unload });
+  s_totp_win = window_create();
+  window_set_window_handlers(s_totp_win, (WindowHandlers){ .load = totp_load, .unload = totp_unload });
+  totp_load_key();
   s_status_win = window_create();
   window_set_window_handlers(s_status_win, (WindowHandlers){ .load = status_load, .unload = status_unload });
 
@@ -333,7 +417,7 @@ static void init(void) {
 }
 
 static void deinit(void) {
-  window_destroy(s_status_win); window_destroy(s_result_win); window_destroy(s_code_win); window_destroy(s_menu_win);
+  window_destroy(s_totp_win); window_destroy(s_status_win); window_destroy(s_result_win); window_destroy(s_code_win); window_destroy(s_menu_win);
 }
 
 int main(void) { init(); app_event_loop(); deinit(); }

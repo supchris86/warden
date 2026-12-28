@@ -15,6 +15,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - [Self-hosting over Tailscale](#self-hosting-over-tailscale)
 - [How Warden keeps your vault safe](#how-warden-keeps-your-vault-safe)
 - [Autofill and passkeys](#autofill-and-passkeys)
+- [Sign-in approvals](#sign-in-approvals)
 - [Building](#building)
 - [Project layout](#project-layout)
 - [Version history](#version-history)
@@ -62,6 +63,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Clipboard**: copied passwords are marked sensitive and cleared after a set time.
 - **Screenshots** are blocked unless you allow them. Nothing is backed up.
 - **Autofill** in apps and browsers. **Passkeys** through Credential Manager (Android 14 and later).
+- **Sign-in approvals**: approve "Log in with device" from a notification, the app or your watch, with no master password typed on the other device.
 
 ## Getting started
 
@@ -127,6 +129,28 @@ On the phone:
   - Browsers must be on Google's privileged-browser list. Warden downloads it and refreshes it daily.
   - Apps must be listed in the site's `/.well-known/assetlinks.json`.
 
+## Sign-in approvals
+
+Like Facebook's "Was this you?": on a computer, choose **Log in with device** on the Vaultwarden or Bitwarden sign-in
+page instead of typing your master password. Warden shows **Are you trying to sign in?** with the device, its IP address
+and the fingerprint phrase, plus **Approve** and **Deny**.
+
+- **Turn it on**: Settings → Sign-in approvals → *Ask me on this phone*. Warden keeps a small "Watching for sign-in
+  requests" notification so Android lets it listen (you can hide that channel).
+- **Live**: Warden listens on Vaultwarden's live-updates socket (`/notifications/hub`), so requests arrive in a second.
+  It also checks every 3 minutes in case the socket drops. If your reverse proxy doesn't pass WebSockets, you'll only
+  get the 3-minute checks.
+- **Watches**: the notification carries its buttons to watches, so the Pebble (or Wear OS) shows Approve and Deny.
+  Pair it with [Wrist Key](pebble/wrist-key)'s sign-in code for two-step logins.
+- **Check the phrase**: approve only if the words match the ones on the device you're signing in on.
+- **Approving sends your account key**, encrypted for that device's one-time public key (RSA-OAEP), the same way
+  Bitwarden's own apps do it. Denying sends nothing. Requests expire after 15 minutes.
+- **While Warden is locked**: approving needs your account key. It's only in memory while Warden is open, so by
+  default you unlock Warden to approve (Deny always works). *Approve while Warden is locked* keeps a copy sealed by the
+  Android Keystore so you can approve from the watch without unlocking. That's more convenient but weaker: anyone with
+  your unlocked phone could approve a sign-in, though they'd still need your email and the request on their screen.
+  Signing out deletes the copy.
+
 ## Building
 
 You need JDK 25 and the Android SDK with platform 37.2.
@@ -148,6 +172,7 @@ app/src/main/java/com/williamsfyi/warden/
   crypto/       KDFs, EncStrings, RSA, HKDF, TOTP
   vault/        reading and writing items, generator, health, fingerprint
   store/        Keystore-sealed files
+  approvals/    sign-in approvals service, notification and its buttons
   autofill/     autofill service and its unlock / picker screen
   passkey/      Credential Manager provider, WebAuthn, origin checks
   ui/           Compose screens
@@ -157,6 +182,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.7.0 | Sign-in approvals: approve "Log in with device" from a notification, the app or your watch |
 | 0.6.0 | Import from 1Password, LastPass and Keeper |
 | 0.5.0 | PIN unlock, attachments, keyboard autofill suggestions, vault export; screenshot-checked polish (cyan chips, matching buttons, list cards, item icons) |
 | 0.4.1 | New shield-and-padlock icon; full write-up |
