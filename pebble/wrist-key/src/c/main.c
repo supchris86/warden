@@ -57,7 +57,7 @@ static void send_action(const char *action, const char *code) {
 static void draw_padlock(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   int cx = b.size.w / 2, w = 46, h = 36;
-  int top = b.size.h / 2 + 4;
+  int top = b.size.h / 2 + 2;
   GColor ink = s_busy ? PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack)
                       : (s_ok ? PBL_IF_COLOR_ELSE(GColorIslamicGreen, GColorBlack) : PBL_IF_COLOR_ELSE(GColorRed, GColorBlack));
   graphics_context_set_stroke_color(ctx, ink);
@@ -83,7 +83,7 @@ static void draw_padlock(Layer *layer, GContext *ctx) {
   if (s_busy) {
     graphics_context_set_stroke_width(ctx, 1);
     for (int i = 0; i < 3; i++) {
-      GPoint p = GPoint(cx - 12 + i * 12, top + h + 12);
+      GPoint p = GPoint(cx - 12 + i * 12, top + h + 7);
       if ((s_anim / 3) % 3 == i) { graphics_context_set_fill_color(ctx, GColorBlack); graphics_fill_circle(ctx, p, 3); }
       else { graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack)); graphics_draw_circle(ctx, p, 3); }
     }
