@@ -143,7 +143,7 @@ static void code_draw(Layer *layer, GContext *ctx) {
     GRect r = GRect(x0 + i * (box + gap), y, box, 32);
     graphics_context_set_stroke_color(ctx, GColorBlack);
     if (i == s_code_pos) {
-      graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorCobaltBlue, GColorBlack));
+      graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorTiffanyBlue, GColorBlack));
       graphics_fill_rect(ctx, r, 4, GCornersAll);
       graphics_context_set_text_color(ctx, GColorWhite);
       char d[2] = { (char)('0' + s_code[i]), 0 };
@@ -249,7 +249,7 @@ static void menu_load(Window *w) {
   s_menu = menu_layer_create(layer_get_bounds(root));
   menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){ .get_num_rows = menu_rows, .draw_row = menu_draw, .select_click = menu_select });
 #ifdef PBL_COLOR
-  menu_layer_set_highlight_colors(s_menu, GColorCobaltBlue, GColorWhite);
+  menu_layer_set_highlight_colors(s_menu, GColorTiffanyBlue, GColorWhite);
 #endif
   menu_layer_set_click_config_onto_window(s_menu, w);
   layer_add_child(root, menu_layer_get_layer(s_menu));

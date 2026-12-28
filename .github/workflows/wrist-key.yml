@@ -1,5 +1,5 @@
-# Wrist Key (pebble/wrist-key): builds the watchapp for every Pebble, then a demo copy, photographs it in the
-# aplite (Pebble Steel), basalt and chalk emulators, and puts the .pbw and the screenshots on a draft release.
+# Wrist Key (pebble/wrist-key): builds the watchapp for every Pebble, then a demo copy, photographs it in every
+# emulator (aplite is the Pebble Steel), and puts the .pbw and the screenshots on a draft release.
 name: Wrist Key
 
 on:
@@ -43,7 +43,7 @@ jobs:
           rm -rf build
           WK_DEMO=1 pebble build > out/build-demo.log 2>&1 || { cat out/build-demo.log; exit 1; }
           cat > shoot.sh <<'SH'
-          for p in aplite basalt chalk; do
+          for p in aplite basalt chalk diorite emery flint gabbro; do
             mkdir -p out/$p
             pebble install --emulator $p build/*.pbw || continue
             t0=$(date +%s)
@@ -57,6 +57,7 @@ jobs:
           SH
           xvfb-run -a bash shoot.sh 2>&1 | grep -v 'B/s' | tail -20
           montage out/aplite/*.png out/basalt/*.png out/chalk/*.png -tile 7x -geometry +6+6 -filter point -background '#888' out/screens.png || true
+          (cd out && zip -qr screens-all.zip aplite basalt chalk diorite emery flint gabbro) || true
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,3 +66,4 @@ jobs:
           gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --draft --title "Wrist Key $V" --notes "Wrist Key $V for Pebble. Setup: pebble/wrist-key/README.md" --target "$GITHUB_SHA"
           gh release upload "$T" out/wrist-key.pbw --clobber
           [ -f out/screens.png ] && gh release upload "$T" out/screens.png --clobber || true
+          [ -f out/screens-all.zip ] && gh release upload "$T" out/screens-all.zip --clobber || true
