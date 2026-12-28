@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -580,6 +581,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
     var pinDialog by remember { mutableStateOf(false) }
     var exportConfirm by remember { mutableStateOf(false) }
     var exportReady by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     val settingsScope = rememberCoroutineScope()
     val saveExport = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) settingsScope.launch {
@@ -648,6 +650,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
                 }
             }
             Section(title = "Your data") {
+                SettingRow("Import from another app", "1Password, LastPass or Keeper", Icons.Rounded.Upload) { importing = true }
                 SettingRow("Export vault", "A JSON file you can import into Bitwarden or Vaultwarden", Icons.Rounded.Download) { exportConfirm = true }
             }
             Section(title = "About") {
@@ -669,6 +672,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
         pinDialog = false
         settingsScope.launch { runCatching { warden.enablePin(code) }.onSuccess { pinOn = true } }
     })
+    if (importing) ImportFlow(warden, onClose = { importing = false })
     if (exportConfirm) RepromptDialog(warden, onDone = { ok -> exportConfirm = false; if (ok) exportReady = true })
     if (exportReady) ConfirmDialog("Export unencrypted?", "The file will hold every password in plain text. Store it somewhere safe and delete it when you're done.", "Export",
         onConfirm = { exportReady = false; saveExport.launch("warden-export-${java.time.LocalDate.now()}.json") }, onDismiss = { exportReady = false })

@@ -323,6 +323,36 @@ class Warden(private val context: Context) {
         return saved.optString("id")
     }
 
+    /**
+     * Brings items from another password manager into the personal vault in one request (Vaultwarden's import), then
+     * syncs. Folders are matched by name, so items land in a folder that already has that name.
+     */
+    suspend fun importItems(items: List<com.williamsfyi.warden.vault.ImportedItem>): Int {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        if (items.isEmpty()) return 0
+        val existing = vault?.folders.orEmpty().associate { it.name to it.id }
+        val body = withContext(Dispatchers.Default) {
+            val names = items.mapNotNull { it.folder }.distinct()
+            val folders = org.json.JSONArray()
+            names.forEach { n -> folders.put(JSONObject().put("name", WardenCrypto.encryptString(n, k.user)).also { o -> existing[n]?.let { o.put("id", it) } }) }
+            val ciphers = org.json.JSONArray()
+            val relations = org.json.JSONArray()
+            val now = java.time.Instant.now().toString()
+            items.forEachIndexed { i, item ->
+                val r = VaultWriter.request(item.draft, null, k.user, null)
+                if (item.passwordHistory.isNotEmpty()) r.put("passwordHistory", org.json.JSONArray().also { a ->
+                    item.passwordHistory.forEach { a.put(JSONObject().put("password", WardenCrypto.encryptString(it, k.user)).put("lastUsedDate", now)) }
+                })
+                ciphers.put(r)
+                item.folder?.let { relations.put(JSONObject().put("key", i).put("value", names.indexOf(it))) }
+            }
+            JSONObject().put("ciphers", ciphers).put("folders", folders).put("folderRelationships", relations)
+        }
+        online { api, token -> api.importCiphers(token, body) }
+        sync()
+        return items.size
+    }
+
     /** Moves an item to the trash. */
     suspend fun trashItem(id: String) {
         online { api, token -> api.trashCipher(token, id) }

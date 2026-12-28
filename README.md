@@ -41,6 +41,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Folders**: create, rename and delete them.
 - **QR codes**: scan one to add an authenticator key.
 - **Attachments**: open an item's files; they're decrypted on the phone and removed when Warden locks.
+- **Import from 1Password, LastPass and Keeper** (Settings, Your data): 1Password's 1PUX or CSV, LastPass's CSV, Keeper's JSON or CSV. Logins (with verification codes, extra websites and password history), cards, identities, SSH keys and secure notes keep their shape; other kinds (Wi-Fi, bank accounts, licences…) become secure notes with their fields. 1Password vaults, LastPass groups and Keeper folders become folders. Everything is encrypted on the phone and saved in one go; documents (files) and trashed items are left out.
 - **Export**: an unencrypted JSON file in the format Bitwarden and Vaultwarden import (asks for your master password first).
 
 **Tools**
@@ -156,6 +157,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.6.0 | Import from 1Password, LastPass and Keeper |
 | 0.5.0 | PIN unlock, attachments, keyboard autofill suggestions, vault export; screenshot-checked polish (cyan chips, matching buttons, list cards, item icons) |
 | 0.4.1 | New shield-and-padlock icon; full write-up |
 | 0.4.0 | Home screen in Geist with quick cards and folding sections; Warden's own colours |

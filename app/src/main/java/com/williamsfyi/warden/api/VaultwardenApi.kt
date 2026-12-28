@@ -121,6 +121,14 @@ class VaultwardenApi(
             .header("Authorization", "Bearer $accessToken")), "Couldn't delete the item")
     }
 
+    /**
+     * Adds many items at once (Vaultwarden's import, as the web vault's Import uses): `ciphers`, the new `folders`
+     * and `folderRelationships` (item index to folder index). The server answers with nothing; sync afterwards.
+     */
+    fun importCiphers(token: String, body: JSONObject) {
+        text(call(authed("/api/ciphers/import", token).post(body.toString().toRequestBody(JSON))), "Couldn't import")
+    }
+
     fun createFolder(accessToken: String, encryptedName: String): String =
         text(call(Request.Builder().url("$base/api/folders").post(JSONObject().put("name", encryptedName).toString().toRequestBody(JSON))
             .header("Authorization", "Bearer $accessToken")), "Couldn't make the folder")
