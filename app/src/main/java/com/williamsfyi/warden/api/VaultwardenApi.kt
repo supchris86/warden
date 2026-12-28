@@ -129,6 +129,20 @@ class VaultwardenApi(
         text(call(authed("/api/ciphers/import", token).post(body.toString().toRequestBody(JSON))), "Couldn't import")
     }
 
+    /** "Log in with device" requests waiting for this account ({"data": [...]}). */
+    fun authRequests(token: String): String = text(call(authed("/api/auth-requests", token).get()), "Couldn't load sign-in requests")
+
+    fun authRequest(token: String, id: String): String = text(call(authed("/api/auth-requests/$id", token).get()), "Couldn't load the sign-in request")
+
+    /** Approves (with the wrapped user key) or denies a request. */
+    fun answerAuthRequest(token: String, id: String, body: JSONObject): String =
+        text(call(authed("/api/auth-requests/$id", token).put(body.toString().toRequestBody(JSON))), "Couldn't answer the sign-in request")
+
+    /** The live-updates socket: wss://server/notifications/hub?access_token=… */
+    fun liveUpdatesUrl(token: String): String = base.replaceFirst("https://", "wss://") + "/notifications/hub?access_token=" + java.net.URLEncoder.encode(token, "UTF-8")
+
+    val client: OkHttpClient get() = http
+
     fun createFolder(accessToken: String, encryptedName: String): String =
         text(call(Request.Builder().url("$base/api/folders").post(JSONObject().put("name", encryptedName).toString().toRequestBody(JSON))
             .header("Authorization", "Bearer $accessToken")), "Couldn't make the folder")

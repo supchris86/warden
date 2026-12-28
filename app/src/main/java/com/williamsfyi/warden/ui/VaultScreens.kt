@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Restore
@@ -98,6 +99,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -138,6 +140,7 @@ sealed class Page {
     data object Health : Page()
     data object Folders : Page()
     data class Browse(val filter: String, val search: Boolean = false) : Page()
+    data object Approvals : Page()
 }
 
 /** The unlocked vault: the list, an item, and Settings. */
@@ -150,6 +153,9 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked, startPage: Page = Page.List
     var listPage by remember { mutableStateOf<Page>(Page.List) }
     BackHandler(enabled = page != Page.List) { page = if (page is Page.Item || page is Page.Edit) listPage else Page.List }
     fun open(id: String) { warden.markUsed(id); page = Page.Item(id) }
+    // A sign-in notification was tapped: show the requests.
+    val showApprovals by warden.showApprovals.collectAsState()
+    LaunchedEffect(showApprovals) { if (showApprovals) { page = Page.Approvals; warden.showApprovals.value = false } }
     when (val p = page) {
         Page.List -> { listPage = Page.List; HomeScreen(warden, s, onOpen = ::open, onBrowse = { f -> filter = f; query = ""; page = Page.Browse(f) },
             onPage = { page = it }, onSearch = { filter = "all"; query = ""; page = Page.Browse("all", true) },
@@ -159,12 +165,13 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked, startPage: Page = Page.List
             onNew = { type -> page = Page.Edit(ItemDraft(type = type, folderId = filter.removePrefix("folder:").takeIf { filter.startsWith("folder:") && it.isNotEmpty() },
                 favorite = filter == "favorites"), null) }) }
         is Page.Item -> s.vault.item(p.id)?.let { ItemScreen(warden, s.vault, it, onEdit = { page = Page.Edit(ItemDraft.of(it), it.id) }) { page = listPage } } ?: run { page = listPage }
-        Page.Settings -> SettingsScreen(warden, s) { page = Page.List }
+        Page.Settings -> SettingsScreen(warden, s, onApprovals = { page = Page.Approvals }) { page = Page.List }
         is Page.Edit -> EditScreen(warden, s.vault, p.draft) { id -> page = if (id != null) Page.Item(id) else Page.List }
         Page.Generator -> GeneratorScreen(warden, onBack = { page = Page.List })
         Page.Sends -> SendsScreen(warden, s.vault) { page = Page.List }
         Page.Health -> HealthScreen(warden, s.vault, onOpen = { page = Page.Item(it) }) { page = Page.List }
         Page.Folders -> FoldersScreen(warden, s.vault) { page = Page.List }
+        Page.Approvals -> ApprovalsScreen(warden) { page = Page.List }
     }
 }
 
@@ -488,7 +495,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
 }
 
 @Composable
-private fun Section(title: String? = null, content: @Composable () -> Unit) {
+internal fun Section(title: String? = null, content: @Composable () -> Unit) {
     Column {
         if (title != null) Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -567,7 +574,7 @@ private fun RepromptDialog(warden: Warden, onDone: (Boolean) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Unit) {
+private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -> Unit, onBack: () -> Unit) {
     var lock by remember { mutableStateOf(warden.lockMinutes) }
     var clip by remember { mutableStateOf(warden.clearClipboardSeconds) }
     var lockPicker by remember { mutableStateOf(false) }
@@ -622,6 +629,8 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onBack: () -> Uni
                     Box(Modifier.weight(1f)) { SettingRow("Unlock with PIN", if (pinOn) "On" else "Off", Icons.Rounded.Pin) { if (pinOn) { warden.disablePin(); pinOn = false } else pinDialog = true } }
                     Switch(pinOn, { on -> if (on) pinDialog = true else { warden.disablePin(); pinOn = false } }, Modifier.padding(end = 16.dp))
                 }
+                SettingRow("Sign-in approvals", if (warden.approvalsOn) "On: approve \"Log in with device\" from a notification or your watch" else "Approve \"Log in with device\" from a notification or your watch",
+                    Icons.Rounded.Devices) { onApprovals() }
                 SettingRow("Lock now", "Wipes your keys from memory", Icons.Rounded.Lock) { warden.lock() }
             }
             Section(title = "Appearance and privacy") {
@@ -684,7 +693,7 @@ private fun lockLabel(m: Int) = when (m) { 0 -> "Immediately"; -1 -> "When Warde
 private fun clipLabel(s: Int) = when (s) { 0 -> "Never"; 60 -> "1 minute"; 120 -> "2 minutes"; else -> "$s seconds" }
 
 @Composable
-private fun SettingRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
+internal fun SettingRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         leadingContent = { Icon(icon, null) },

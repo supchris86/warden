@@ -230,6 +230,8 @@ class Warden(private val context: Context) {
         }
         if (syncedAt > 0) prefs.edit().putLong("lastSync", syncedAt).apply()
         _screen.value = Screen.Unlocked(vault, lastSync = syncedAt)
+        // Keep the copy that answers sign-in requests while locked up to date (the key changes if you rotate it).
+        if (approveWhileLocked) keys?.user?.let { k -> val b = k.toBytes(); store.write(APPROVAL_KEY, b); b.fill(0) }
     }
 
     /** Fetches the vault again (pull to refresh, after unlocking, and from Settings). */
@@ -563,6 +565,62 @@ class Warden(private val context: Context) {
 
     val account: Pair<String, String>? get() = session?.let { it.email to it.serverUrl }
 
+    // ----- sign-in approvals ("Log in with device") -----
+
+    /** Warden watches for "Log in with device" requests and asks you in a notification (which a watch can mirror). */
+    var approvalsOn: Boolean
+        get() = prefs.getBoolean("approvals", false)
+        set(v) { prefs.edit().putBoolean("approvals", v).apply() }
+
+    /**
+     * Answer requests even while the vault is locked. That needs the account key without your master password, so a
+     * copy of it is kept sealed by the Android Keystore (like the rest of Warden's files) until you turn this off.
+     */
+    var approveWhileLocked: Boolean
+        get() = prefs.getBoolean("approveLocked", false)
+        set(v) {
+            prefs.edit().putBoolean("approveLocked", v).apply()
+            if (v) keys?.user?.let { k -> val b = k.toBytes(); store.write(APPROVAL_KEY, b); b.fill(0) } else store.delete(APPROVAL_KEY)
+        }
+
+    val signedIn: Boolean get() = session?.refreshToken != null || session?.accessToken != null
+
+    /** Whether a request could be approved right now (unlocked, or the locked-approval copy exists). */
+    val canApprove: Boolean get() = keys != null || (approveWhileLocked && store.read(APPROVAL_KEY) != null)
+
+    /** Asks the screen to show the sign-in requests (from a notification). */
+    val showApprovals = MutableStateFlow(false)
+
+    suspend fun authRequests(): List<com.williamsfyi.warden.vault.AuthRequest> =
+        online { api, t -> com.williamsfyi.warden.vault.AuthRequest.listFromJson(VaultReader.parse(api.authRequests(t))) }.filter { it.pending }
+
+    /** The five words for a request, to compare with what the device signing in shows. */
+    fun fingerprintOf(r: com.williamsfyi.warden.vault.AuthRequest, words: List<String>): String? =
+        session?.email?.let { runCatching { r.fingerprint(it, words) }.getOrNull() }
+
+    /**
+     * Approves or denies a request. Approving needs the account key: from the open vault, or the locked-approval copy.
+     * Throws with a message to show if it can't be done (expired, already answered, locked).
+     */
+    suspend fun answerAuthRequest(id: String, approve: Boolean) {
+        val s = session ?: throw IllegalStateException("Sign in to Warden first")
+        val r = online { api, t -> com.williamsfyi.warden.vault.AuthRequest.fromJson(VaultReader.parse(api.authRequest(t, id))) }
+            ?: throw IllegalStateException("That sign-in request is gone")
+        if (r.approved != null) throw IllegalStateException(if (r.approved) "That sign-in was already approved" else "That sign-in was already denied")
+        if (r.expired) throw IllegalStateException("That sign-in request expired")
+        val open = keys?.user
+        val sealed = if (open == null && approve && approveWhileLocked) store.read(APPROVAL_KEY)?.let { WardenCrypto.SymmetricKey.of(it) } else null
+        val key = open ?: sealed
+        if (approve && key == null) throw IllegalStateException("Unlock Warden to approve")
+        try {
+            val body = withContext(Dispatchers.Default) { com.williamsfyi.warden.vault.AuthRequest.response(r, key, s.deviceId, approve) }
+            online { api, t -> api.answerAuthRequest(t, id, body) }
+        } finally { sealed?.wipe() }
+    }
+
+    /** The live-updates socket address, with a fresh access token. */
+    suspend fun liveUpdatesUrl(): String = online { api, t -> api.liveUpdatesUrl(t) }
+
     // ----- locking and signing out -----
 
     fun lock() {
@@ -588,7 +646,7 @@ class Warden(private val context: Context) {
         val s = session
         keys?.wipe(); keys = null; rawSync = null
         Biometric.forget(context); store.delete("pin")
-        store.delete(SYNC)
+        store.delete(SYNC); store.delete(APPROVAL_KEY)
         session = s?.copy(accessToken = null, refreshToken = null, protectedUserKey = null)?.also(::saveSession)
         _screen.value = Screen.SignIn(s?.serverUrl ?: "", s?.email ?: "", error = message)
     }
@@ -623,5 +681,6 @@ class Warden(private val context: Context) {
         private const val SESSION = "session"
         private const val SYNC = "vault"
         private const val HISTORY = "generator-history"
+        private const val APPROVAL_KEY = "approval-key"
     }
 }

@@ -227,6 +227,17 @@ object WardenCrypto {
         return try { c.doFinal(enc.data) } catch (e: Exception) { throw CryptoException("Couldn't decrypt an organization key") }
     }
 
+    /**
+     * Encrypts for someone else's RSA public key (X.509 SubjectPublicKeyInfo DER): RSA-OAEP with SHA-1, as the
+     * Bitwarden clients do for "Log in with device" (EncString type 4).
+     */
+    fun encryptRsa(plain: ByteArray, publicKeyDer: ByteArray): String {
+        val key = KeyFactory.getInstance("RSA").generatePublic(java.security.spec.X509EncodedKeySpec(publicKeyDer))
+        val c = Cipher.getInstance("RSA/ECB/OAEPPadding")
+        c.init(Cipher.ENCRYPT_MODE, key, OAEPParameterSpec("SHA-1", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT))
+        return "4." + b64(c.doFinal(plain))
+    }
+
     fun b64(b: ByteArray): String = Base64.getEncoder().encodeToString(b)
     fun unb64(s: String): ByteArray = Base64.getDecoder().decode(s.trim())
     fun b64url(b: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(b)

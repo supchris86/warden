@@ -20,12 +20,19 @@ class MainActivity : FragmentActivity() {
         applySecure(this)
         enableEdgeToEdge()
         val warden = (application as WardenApp).warden
+        if (intent?.getBooleanExtra("approvals", false) == true) warden.showApprovals.value = true
+        com.williamsfyi.warden.approvals.ApprovalService.sync(this)
         setContent {
             WardenTheme {
                 val screen by warden.screen.collectAsState()
                 WardenRoot(warden, screen)
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("approvals", false)) (application as WardenApp).warden.showApprovals.value = true
     }
 
     companion object {
