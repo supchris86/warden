@@ -1,0 +1,25 @@
+{
+  "name": "wrist-key",
+  "author": "supchris86",
+  "version": "0.1.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Wrist Key",
+    "uuid": "1513b931-81ec-4c58-ba6f-140eae1eac31",
+    "sdkVersion": "3",
+    "projectType": "native",
+    "enableMultiJS": true,
+    "targetPlatforms": ["aplite", "basalt", "chalk", "diorite", "emery", "flint", "gabbro"],
+    "watchapp": { "watchface": false },
+    "capabilities": ["configurable"],
+    "messageKeys": ["ACTION", "CODE", "RESULT_OK", "RESULT_TEXT", "CODE_LEN", "RUNNING", "VERSION", "LAST_BACKUP", "AUTOLOCK", "PC_STATE", "READY", "HA_URL", "WEBHOOK"],
+    "resources": {
+      "media": [
+        { "type": "bitmap", "name": "IMAGE_MENU_ICON", "file": "images/menu_icon.png", "menuIcon": true, "targetPlatforms": ["aplite", "diorite", "flint"] },
+        { "type": "bitmap", "name": "IMAGE_MENU_ICON", "file": "images/menu_icon_color.png", "targetPlatforms": ["basalt", "chalk", "emery", "gabbro"] }
+      ]
+    }
+  }
+}

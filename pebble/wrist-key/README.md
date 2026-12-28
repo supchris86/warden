@@ -1,0 +1,76 @@
+# Wrist Key
+
+Unlock and lock Bitwarden on your PC from your Pebble, through Home Assistant. Built for the Pebble Steel and
+runs on every Pebble.
+
+```
+Pebble  ──AppMessage──▶  phone (PebbleKit JS)  ──HTTPS over Tailscale──▶  Home Assistant  ──HASS.Agent──▶  PC
+```
+
+**On the watch:** Unlock vault · Lock PC + vault · Vaultwarden (running, version, last backup, PC state) · Back up
+now · Auto-lock on/off. Unlocking asks for a short code you key in with Up/Down/Select. A double vibe and an opening
+padlock mean done; a long vibe means it didn't work, with the reason.
+
+## What's stored where
+
+| Where | What |
+| --- | --- |
+| Watch | Nothing secret: the code length only. |
+| Phone (Pebble app settings) | Your Home Assistant address and the webhook ID. |
+| Home Assistant `secrets.yaml` | The webhook ID and the unlock code. |
+| PC | Your Bitwarden master password, encrypted with Windows DPAPI (only your Windows account can read it). |
+
+Unlocking types the master password into Bitwarden, so it has to live on the PC. Home Assistant only works when
+**all** of these hold: the webhook ID is right, the code is right (3 wrong codes lock it out for 15 minutes), and
+Windows is unlocked (HASS.Agent's session sensor). The script types only when Bitwarden's own window is in front.
+To revoke the watch, change `wrist_key_webhook`. To remove the password, delete `%LOCALAPPDATA%\WristKey`.
+
+## Setup
+
+### 1. PC (HASS.Agent)
+
+1. Copy the three scripts in `windows/` to e.g. `C:\Users\<you>\WristKey\`.
+2. Run `Save-WristKeyPassword.ps1` once and enter your Bitwarden master password.
+3. In **HASS.Agent → Commands → Add**, add two **PowerShell** commands (run them in the HASS.Agent app, not the
+   Satellite service, so they can reach your desktop):
+   - `WristKeyUnlock`: `powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Users\<you>\WristKey\WristKey-Unlock.ps1`
+   - `WristKeyLock`: `powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\Users\<you>\WristKey\WristKey-Lock.ps1`
+   Entity type **Button**. They show up in Home Assistant as `button.<pc>_wristkeyunlock` and `button.<pc>_wristkeylock`.
+4. Make sure HASS.Agent's **SessionState** sensor is on (`sensor.<pc>_sessionstate`).
+
+### 2. Home Assistant
+
+1. If you don't use packages yet, add to `configuration.yaml`:
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+2. Copy `homeassistant/wrist_key.yaml` to `/config/packages/`, and edit the names under *Your entities* (the two
+   buttons, the session sensor, `person.<you>` for auto-lock, and the Vaultwarden add-on's sensors; turn on the
+   *running* and *version* entities of the add-on under Settings → Devices → Vaultwarden if they're disabled).
+3. Copy `homeassistant/wrist_key_write.sh` to `/config/` and make it executable (`chmod +x /config/wrist_key_write.sh`,
+   e.g. from the Terminal add-on).
+4. Add to `secrets.yaml`:
+   ```yaml
+   wrist_key_webhook: <long random id, e.g. openssl rand -hex 24>
+   wrist_key_code: "4271"
+   ```
+5. Restart Home Assistant (once, so it serves `/config/www` at `/local`). Needs Home Assistant 2025.4 or newer.
+
+### 3. Watch
+
+Install `wrist-key.pbw` (from the draft release) with the Pebble app, open its **Settings**, and enter your Home
+Assistant Tailscale address, the webhook ID and how many digits your code has.
+
+## How an action works
+
+The phone posts `{"action": "unlock", "code": "4271", "nonce": "…"}` to `/api/webhook/<id>`. Webhooks can't answer
+with data, so the automation writes its answer (ok, message, Vaultwarden status, PC state) to
+`/config/www/wrist-key/<id>.json`, and the phone reads `/local/wrist-key/<id>.json` until it sees its own nonce, then
+tells the watch.
+
+## Building
+
+`pebble build` in this folder (Pebble SDK 4.x). `WK_DEMO=1 pebble build` makes a copy that tours the screens with
+sample answers, for screenshots. CI (`.github/workflows/wrist-key.yml`) builds it and puts the `.pbw` and
+screenshots on a draft release.

@@ -1,0 +1,145 @@
+# Wrist Key: the Home Assistant side. Put this file in /config/packages/ (see README) and edit the names under
+# "Your entities" below. Secrets in secrets.yaml:
+#   wrist_key_webhook: <a long random id, e.g. from `openssl rand -hex 24`>
+#   wrist_key_code: "4271"          # the code you key in on the watch; "" for none
+#
+# Webhooks can't send data back, so every answer is written to /config/www/wrist-key/<webhook id>.json, which the
+# phone reads at /local/wrist-key/<webhook id>.json. It holds only status text, never secrets.
+
+input_boolean:
+  wrist_key_auto_lock:
+    name: Wrist Key auto-lock
+    icon: mdi:lock-clock
+
+input_datetime:
+  wrist_key_last_backup:
+    name: Wrist Key last Vaultwarden backup
+    has_date: true
+    has_time: true
+
+counter:
+  wrist_key_bad_codes:
+    name: Wrist Key wrong codes
+    icon: mdi:lock-alert
+    step: 1
+
+shell_command:
+  # Templates can't use shell redirection, so a tiny script writes the file (see README).
+  wrist_key_write: "/config/wrist_key_write.sh {{ hook }} {{ data | to_json | base64_encode }}"
+
+automation:
+  - id: wrist_key
+    alias: Wrist Key
+    description: Unlock / lock Bitwarden on the PC, Vaultwarden status and backups, from the Pebble.
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret wrist_key_webhook
+        allowed_methods: [POST]
+        local_only: false
+    variables:
+      # ----- Your entities (HASS.Agent buttons and sensors, the Vaultwarden add-on) -----
+      unlock_button: button.desktop_chris_wristkeyunlock
+      lock_button: button.desktop_chris_wristkeylock
+      session_sensor: sensor.desktop_chris_sessionstate
+      pc_name: DESKTOP-CHRIS
+      vw_running: binary_sensor.vaultwarden_running
+      vw_version: sensor.vaultwarden_version
+      vw_addon: a0d7b954_bitwarden
+      # ----------------------------------------------------------------------------------
+      hook: !secret wrist_key_webhook
+      want_code: !secret wrist_key_code
+      action: "{{ trigger.json.action | default('') }}"
+      nonce: "{{ trigger.json.nonce | default('') | string }}"
+      code_ok: "{{ want_code | string == '' or (trigger.json.code | default('') | string) == (want_code | string) }}"
+      locked_out: "{{ states('counter.wrist_key_bad_codes') | int(0) >= 3 }}"
+      pc_state: "{{ states(session_sensor) }}"
+      # Filled in below (needs Home Assistant 2025.4 or newer, where inner `variables` update this one).
+      answer: { ok: false, message: "Unknown action." }
+      base:
+        nonce: "{{ nonce }}"
+        running: "{{ is_state(vw_running, 'on') }}"
+        version: "{{ states(vw_version) if states(vw_version) not in ['unknown', 'unavailable'] else '' }}"
+        last_backup: "{{ as_timestamp(states('input_datetime.wrist_key_last_backup'), 0) | timestamp_custom('%b %-d, %-I:%M %p') if as_timestamp(states('input_datetime.wrist_key_last_backup'), 0) > 0 else 'Never from the watch' }}"
+        pc: "{{ pc_state }}"
+        autolock: "{{ is_state('input_boolean.wrist_key_auto_lock', 'on') }}"
+    actions:
+      - choose:
+          - conditions: "{{ action == 'unlock' }}"
+            sequence:
+              - choose:
+                  - conditions: "{{ locked_out }}"
+                    sequence:
+                      - variables: { answer: { ok: false, message: "Too many wrong codes. Try again in 15 minutes." } }
+                  - conditions: "{{ not code_ok }}"
+                    sequence:
+                      - action: counter.increment
+                        target: { entity_id: counter.wrist_key_bad_codes }
+                      - variables: { answer: { ok: false, message: "Wrong code." } }
+                  - conditions: "{{ pc_state | lower != 'unlocked' }}"
+                    sequence:
+                      - variables: { answer: { ok: false, message: "Your PC is {{ pc_state | lower }}. Unlock Windows first." } }
+                default:
+                  - action: counter.reset
+                    target: { entity_id: counter.wrist_key_bad_codes }
+                  - action: button.press
+                    target: { entity_id: "{{ unlock_button }}" }
+                  - variables: { answer: { ok: true, message: "Bitwarden is unlocking on {{ pc_name }}." } }
+          - conditions: "{{ action == 'lock' }}"
+            sequence:
+              - action: button.press
+                target: { entity_id: "{{ lock_button }}" }
+              - variables: { answer: { ok: true, message: "{{ pc_name }} and Bitwarden are locked." } }
+          - conditions: "{{ action == 'backup' }}"
+            sequence:
+              - action: hassio.backup_partial
+                data:
+                  name: "Vaultwarden (Wrist Key) {{ now().strftime('%Y-%m-%d %H:%M') }}"
+                  addons: ["{{ vw_addon }}"]
+                  compressed: true
+              - action: input_datetime.set_datetime
+                target: { entity_id: input_datetime.wrist_key_last_backup }
+                data: { datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}" }
+              - variables:
+                  answer: { ok: true, message: "Vaultwarden is backed up.", last_backup: "{{ now().strftime('%b %-d, %-I:%M %p') }}" }
+          - conditions: "{{ action in ['autolock_on', 'autolock_off'] }}"
+            sequence:
+              - action: "input_boolean.turn_{{ 'on' if action == 'autolock_on' else 'off' }}"
+                target: { entity_id: input_boolean.wrist_key_auto_lock }
+              - variables:
+                  answer: { ok: true, autolock: "{{ action == 'autolock_on' }}", message: "{{ 'Your PC locks when you leave home.' if action == 'autolock_on' else 'Auto-lock is off.' }}" }
+        default:
+          - variables: { answer: { ok: true, message: "" } }
+      - action: shell_command.wrist_key_write
+        data:
+          hook: "{{ hook }}"
+          data: "{{ dict(base, **answer) }}"
+
+  # Wrong codes are forgotten 15 minutes after the last one.
+  - id: wrist_key_reset_codes
+    alias: Wrist Key - forget wrong codes
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: counter.wrist_key_bad_codes
+    conditions: "{{ trigger.to_state.state | int(0) > 0 }}"
+    actions:
+      - delay: "00:15:00"
+      - action: counter.reset
+        target: { entity_id: counter.wrist_key_bad_codes }
+
+  # Auto-lock: when you leave home (or the PC sits idle and locked-out isn't already the case), lock it.
+  - id: wrist_key_auto_lock
+    alias: Wrist Key - auto-lock when you leave
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: person.chris          # <- you
+        from: home
+    conditions:
+      - condition: state
+        entity_id: input_boolean.wrist_key_auto_lock
+        state: "on"
+    actions:
+      - action: button.press
+        target: { entity_id: button.desktop_chris_wristkeylock }   # <- same as lock_button above

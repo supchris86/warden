@@ -1,0 +1,67 @@
+# Wrist Key (pebble/wrist-key): builds the watchapp for every Pebble, then a demo copy, photographs it in the
+# aplite (Pebble Steel), basalt and chalk emulators, and puts the .pbw and the screenshots on a draft release.
+name: Wrist Key
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['pebble/wrist-key/**', '.github/workflows/wrist-key.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: pebble/wrist-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install the Pebble SDK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsdl1.2debian libfdt1 libpixman-1-0 xvfb imagemagick > /dev/null
+          pip install -q uv pebble-tool
+          yes | pebble sdk install latest
+      - name: Build
+        run: |
+          mkdir -p out
+          pebble build 2>&1 | tee out/build.log
+          cp build/*.pbw out/wrist-key.pbw
+      - name: Screenshots
+        continue-on-error: true
+        run: |
+          rm -rf build
+          WK_DEMO=1 pebble build > out/build-demo.log 2>&1 || { cat out/build-demo.log; exit 1; }
+          cat > shoot.sh <<'SH'
+          for p in aplite basalt chalk; do
+            mkdir -p out/$p
+            pebble install --emulator $p build/*.pbw || continue
+            t0=$(date +%s)
+            # The demo starts 1.5 s after launch and shows a new screen every 8 s.
+            for i in 0 1 2 3 4 5 6; do
+              target=$((t0 + 4 + 8 * i)); now=$(date +%s); [ $target -gt $now ] && sleep $((target - now))
+              pebble screenshot --emulator $p --no-open out/$p/$i.png || true
+            done
+            pebble kill || true; sleep 2
+          done
+          SH
+          xvfb-run -a bash shoot.sh 2>&1 | grep -v 'B/s' | tail -20
+          montage out/aplite/*.png out/basalt/*.png out/chalk/*.png -tile 7x -geometry +6+6 -filter point -background '#888' out/screens.png || true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version"); T="wrist-key-v$V"
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --draft --title "Wrist Key $V" --notes "Wrist Key $V for Pebble. Setup: pebble/wrist-key/README.md" --target "$GITHUB_SHA"
+          gh release upload "$T" out/wrist-key.pbw --clobber
+          [ -f out/screens.png ] && gh release upload "$T" out/screens.png --clobber || true

@@ -1,0 +1,339 @@
+/*
+ * Wrist Key - unlock and lock Bitwarden on your PC from a Pebble, through Home Assistant.
+ * Copyright (C) 2026 supchris86. Licensed under the GNU GPL v3 (see LICENSE).
+ *
+ * The watch holds no secrets: it sends an action name (and, for unlocking, the short code you key in) to the
+ * phone, which calls your Home Assistant webhook. Home Assistant checks the code and tells your PC what to do.
+ */
+#include <pebble.h>
+
+#define ACTION_UNLOCK "unlock"
+#define ACTION_LOCK "lock"
+#define ACTION_STATUS "status"
+#define ACTION_BACKUP "backup"
+#define ACTION_AUTOLOCK_ON "autolock_on"
+#define ACTION_AUTOLOCK_OFF "autolock_off"
+
+#define MAX_CODE 6
+
+// ----- state -----
+
+static Window *s_menu_win;
+static MenuLayer *s_menu;
+
+static Window *s_code_win;
+static Layer *s_code_layer;
+static int s_code_len = 4;           // from the settings on the phone; 0 = no code
+static int s_code[MAX_CODE];
+static int s_code_pos;
+
+static Window *s_result_win;
+static Layer *s_lock_layer;
+static TextLayer *s_title, *s_detail;
+static bool s_busy, s_ok, s_open;    // waiting; the answer; draw the padlock open
+static int s_anim;                   // 0..10, the shackle lifting
+static AppTimer *s_timer;
+static char s_title_buf[32], s_detail_buf[96];
+
+static Window *s_status_win;
+static TextLayer *s_status_text;
+static char s_status_buf[160];
+
+static int s_autolock = -1;          // -1 unknown, 0 off, 1 on
+static char s_running[24] = "", s_version[24] = "", s_backup[32] = "", s_pc[24] = "";
+
+// ----- talking to the phone -----
+
+static void send_action(const char *action, const char *code) {
+  DictionaryIterator *it;
+  if (app_message_outbox_begin(&it) != APP_MSG_OK) return;
+  dict_write_cstring(it, MESSAGE_KEY_ACTION, action);
+  if (code) dict_write_cstring(it, MESSAGE_KEY_CODE, code);
+  app_message_outbox_send();
+}
+
+// ----- the padlock -----
+
+static void draw_padlock(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  int cx = b.size.w / 2, w = 46, h = 36;
+  int top = b.size.h / 2 - 6;
+  GColor ink = s_busy ? PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack)
+                      : (s_ok ? PBL_IF_COLOR_ELSE(GColorIslamicGreen, GColorBlack) : PBL_IF_COLOR_ELSE(GColorRed, GColorBlack));
+  graphics_context_set_stroke_color(ctx, ink);
+  graphics_context_set_fill_color(ctx, ink);
+  graphics_context_set_stroke_width(ctx, 5);
+
+  // The shackle: lifted and swung open by s_anim/10 when unlocked.
+  int lift = s_open ? (s_anim * 10) / 10 : 0;
+  int r = 14;
+  GRect arc = GRect(cx - r, top - 2 * r - 6 - lift, 2 * r, 2 * r);
+  graphics_draw_arc(ctx, arc, GOvalScaleModeFitCircle, DEG_TO_TRIGANGLE(-90), DEG_TO_TRIGANGLE(90));
+  int leg_top = top - r - 6 - lift;
+  graphics_draw_line(ctx, GPoint(cx - r, leg_top), GPoint(cx - r, top));
+  graphics_draw_line(ctx, GPoint(cx + r, leg_top), GPoint(cx + r, s_open ? leg_top + 6 : top));
+
+  // The body, with a keyhole.
+  graphics_fill_rect(ctx, GRect(cx - w / 2, top, w, h), 6, GCornersAll);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_circle(ctx, GPoint(cx, top + 14), 5);
+  graphics_fill_rect(ctx, GRect(cx - 2, top + 16, 5, 11), 0, GCornerNone);
+
+  // While waiting: three dots under the padlock, one lit at a time.
+  if (s_busy) {
+    graphics_context_set_stroke_width(ctx, 1);
+    for (int i = 0; i < 3; i++) {
+      GPoint p = GPoint(cx - 12 + i * 12, top + h + 12);
+      if ((s_anim / 3) % 3 == i) { graphics_context_set_fill_color(ctx, GColorBlack); graphics_fill_circle(ctx, p, 3); }
+      else { graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack)); graphics_draw_circle(ctx, p, 3); }
+    }
+  }
+}
+
+static void tick(void *data) {
+  s_timer = NULL;
+  if (s_busy) { s_anim = (s_anim + 1) % 90; layer_mark_dirty(s_lock_layer); s_timer = app_timer_register(120, tick, NULL); return; }
+  if (s_open && s_anim < 10) { s_anim++; layer_mark_dirty(s_lock_layer); s_timer = app_timer_register(30, tick, NULL); }
+}
+
+static void show_result(bool busy, bool ok, bool open, const char *title, const char *detail) {
+  s_busy = busy; s_ok = ok; s_open = open; s_anim = 0;
+  snprintf(s_title_buf, sizeof s_title_buf, "%s", title);
+  snprintf(s_detail_buf, sizeof s_detail_buf, "%s", detail ? detail : "");
+  if (!window_stack_contains_window(s_result_win)) window_stack_push(s_result_win, true);
+  text_layer_set_text(s_title, s_title_buf);
+  text_layer_set_text(s_detail, s_detail_buf);
+  if (s_timer) app_timer_cancel(s_timer);
+  s_timer = app_timer_register(busy ? 120 : 200, tick, NULL);
+  layer_mark_dirty(s_lock_layer);
+}
+
+static void result_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  GRect b = layer_get_bounds(root);
+  s_lock_layer = layer_create(GRect(0, PBL_IF_ROUND_ELSE(18, 6), b.size.w, 96));
+  layer_set_update_proc(s_lock_layer, draw_padlock);
+  layer_add_child(root, s_lock_layer);
+  int inset = PBL_IF_ROUND_ELSE(18, 6);
+  s_title = text_layer_create(GRect(inset, PBL_IF_ROUND_ELSE(112, 100), b.size.w - 2 * inset, 30));
+  text_layer_set_font(s_title, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_text_alignment(s_title, GTextAlignmentCenter);
+  layer_add_child(root, text_layer_get_layer(s_title));
+  s_detail = text_layer_create(GRect(inset, PBL_IF_ROUND_ELSE(140, 128), b.size.w - 2 * inset, b.size.h - 128));
+  text_layer_set_font(s_detail, fonts_get_system_font(FONT_KEY_GOTHIC_18));
+  text_layer_set_text_alignment(s_detail, GTextAlignmentCenter);
+  layer_add_child(root, text_layer_get_layer(s_detail));
+}
+
+static void result_unload(Window *w) {
+  if (s_timer) { app_timer_cancel(s_timer); s_timer = NULL; }
+  layer_destroy(s_lock_layer); text_layer_destroy(s_title); text_layer_destroy(s_detail);
+}
+
+// ----- the code -----
+
+static void code_draw(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, "Unlock code", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), GRect(0, PBL_IF_ROUND_ELSE(24, 10), b.size.w, 30),
+                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  int box = 22, gap = 6, total = s_code_len * box + (s_code_len - 1) * gap;
+  int x0 = (b.size.w - total) / 2, y = b.size.h / 2 - 18;
+  for (int i = 0; i < s_code_len; i++) {
+    GRect r = GRect(x0 + i * (box + gap), y, box, 32);
+    graphics_context_set_stroke_color(ctx, GColorBlack);
+    if (i == s_code_pos) {
+      graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorCobaltBlue, GColorBlack));
+      graphics_fill_rect(ctx, r, 4, GCornersAll);
+      graphics_context_set_text_color(ctx, GColorWhite);
+      char d[2] = { (char)('0' + s_code[i]), 0 };
+      graphics_draw_text(ctx, d, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), GRect(r.origin.x, y - 1, box, 30), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    } else {
+      graphics_draw_round_rect(ctx, r, 4);
+      graphics_context_set_text_color(ctx, GColorBlack);
+      // Digits already entered show as dots.
+      graphics_draw_text(ctx, i < s_code_pos ? "\xE2\x80\xA2" : "", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), GRect(r.origin.x, y - 1, box, 30), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    }
+  }
+  graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+  graphics_draw_text(ctx, "Up/Down: digit  Select: next", fonts_get_system_font(FONT_KEY_GOTHIC_14), GRect(8, y + 44, b.size.w - 16, 40),
+                     GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+}
+
+static void code_up(ClickRecognizerRef r, void *c) { s_code[s_code_pos] = (s_code[s_code_pos] + 1) % 10; layer_mark_dirty(s_code_layer); }
+static void code_down(ClickRecognizerRef r, void *c) { s_code[s_code_pos] = (s_code[s_code_pos] + 9) % 10; layer_mark_dirty(s_code_layer); }
+static void code_back(ClickRecognizerRef r, void *c) {
+  if (s_code_pos == 0) { window_stack_remove(s_code_win, true); return; }
+  s_code_pos--; layer_mark_dirty(s_code_layer);
+}
+static void code_select(ClickRecognizerRef r, void *c) {
+  if (s_code_pos < s_code_len - 1) { s_code_pos++; s_code[s_code_pos] = 0; layer_mark_dirty(s_code_layer); return; }
+  char code[MAX_CODE + 1];
+  for (int i = 0; i < s_code_len; i++) code[i] = (char)('0' + s_code[i]);
+  code[s_code_len] = 0;
+  window_stack_remove(s_code_win, false);
+  show_result(true, false, false, "Unlocking", "Asking Home Assistant");
+  send_action(ACTION_UNLOCK, code);
+  memset(code, 0, sizeof code);
+  memset(s_code, 0, sizeof s_code);
+}
+static void code_clicks(void *c) {
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 150, code_up);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 150, code_down);
+  window_single_click_subscribe(BUTTON_ID_SELECT, code_select);
+  window_single_click_subscribe(BUTTON_ID_BACK, code_back);
+}
+static void code_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  s_code_layer = layer_create(layer_get_bounds(root));
+  layer_set_update_proc(s_code_layer, code_draw);
+  layer_add_child(root, s_code_layer);
+}
+static void code_unload(Window *w) { layer_destroy(s_code_layer); }
+
+static void start_unlock(void) {
+  if (s_code_len <= 0) { show_result(true, false, false, "Unlocking", "Asking Home Assistant"); send_action(ACTION_UNLOCK, NULL); return; }
+  memset(s_code, 0, sizeof s_code); s_code_pos = 0;
+  window_stack_push(s_code_win, true);
+}
+
+// ----- status -----
+
+static void status_refresh_text(void) {
+  snprintf(s_status_buf, sizeof s_status_buf, "Vaultwarden\n%s%s%s\n\nLast backup\n%s\n\nPC: %s",
+           s_running[0] ? s_running : "Checking…", s_version[0] ? " · " : "", s_version, s_backup[0] ? s_backup : "–", s_pc[0] ? s_pc : "–");
+  if (s_status_text) text_layer_set_text(s_status_text, s_status_buf);
+}
+static void status_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  GRect b = layer_get_bounds(root);
+  s_status_text = text_layer_create(GRect(PBL_IF_ROUND_ELSE(20, 6), PBL_IF_ROUND_ELSE(26, 6), b.size.w - PBL_IF_ROUND_ELSE(40, 12), b.size.h - 12));
+  text_layer_set_font(s_status_text, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
+  text_layer_set_text_alignment(s_status_text, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
+  layer_add_child(root, text_layer_get_layer(s_status_text));
+  status_refresh_text();
+}
+static void status_unload(Window *w) { text_layer_destroy(s_status_text); s_status_text = NULL; }
+
+// ----- menu -----
+
+enum { ROW_UNLOCK, ROW_LOCK, ROW_STATUS, ROW_BACKUP, ROW_AUTOLOCK, ROW_COUNT };
+
+static uint16_t menu_rows(MenuLayer *m, uint16_t s, void *c) { return ROW_COUNT; }
+
+static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *i, void *c) {
+  switch (i->row) {
+    case ROW_UNLOCK: menu_cell_basic_draw(ctx, cell, "Unlock vault", "Bitwarden on your PC", NULL); break;
+    case ROW_LOCK: menu_cell_basic_draw(ctx, cell, "Lock PC + vault", "Lock screen and Bitwarden", NULL); break;
+    case ROW_STATUS: menu_cell_basic_draw(ctx, cell, "Vaultwarden", s_running[0] ? s_running : "Status and last backup", NULL); break;
+    case ROW_BACKUP: menu_cell_basic_draw(ctx, cell, "Back up now", "Vaultwarden add-on", NULL); break;
+    case ROW_AUTOLOCK: menu_cell_basic_draw(ctx, cell, "Auto-lock", s_autolock < 0 ? "When you leave home" : (s_autolock ? "On: locks when you leave" : "Off"), NULL); break;
+  }
+}
+
+static void menu_select(MenuLayer *m, MenuIndex *i, void *c) {
+  switch (i->row) {
+    case ROW_UNLOCK: start_unlock(); break;
+    case ROW_LOCK: show_result(true, false, false, "Locking", "Asking Home Assistant"); send_action(ACTION_LOCK, NULL); break;
+    case ROW_STATUS: window_stack_push(s_status_win, true); send_action(ACTION_STATUS, NULL); break;
+    case ROW_BACKUP: show_result(true, false, false, "Backing up", "This takes a minute"); send_action(ACTION_BACKUP, NULL); break;
+    case ROW_AUTOLOCK:
+      show_result(true, false, false, "Auto-lock", s_autolock == 1 ? "Turning off" : "Turning on");
+      send_action(s_autolock == 1 ? ACTION_AUTOLOCK_OFF : ACTION_AUTOLOCK_ON, NULL);
+      break;
+  }
+}
+
+static void menu_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  s_menu = menu_layer_create(layer_get_bounds(root));
+  menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){ .get_num_rows = menu_rows, .draw_row = menu_draw, .select_click = menu_select });
+#ifdef PBL_COLOR
+  menu_layer_set_highlight_colors(s_menu, GColorCobaltBlue, GColorWhite);
+#endif
+  menu_layer_set_click_config_onto_window(s_menu, w);
+  layer_add_child(root, menu_layer_get_layer(s_menu));
+}
+static void menu_unload(Window *w) { menu_layer_destroy(s_menu); }
+
+// ----- answers from the phone -----
+
+static void copy_str(DictionaryIterator *it, uint32_t key, char *buf, size_t size) {
+  Tuple *t = dict_find(it, key);
+  if (t && t->type == TUPLE_CSTRING) snprintf(buf, size, "%s", t->value->cstring);
+}
+
+static void inbox(DictionaryIterator *it, void *c) {
+  Tuple *t;
+  if ((t = dict_find(it, MESSAGE_KEY_CODE_LEN))) s_code_len = t->value->int32 > MAX_CODE ? MAX_CODE : (int)t->value->int32;
+  if ((t = dict_find(it, MESSAGE_KEY_AUTOLOCK))) s_autolock = t->value->int32 ? 1 : 0;
+  copy_str(it, MESSAGE_KEY_RUNNING, s_running, sizeof s_running);
+  copy_str(it, MESSAGE_KEY_VERSION, s_version, sizeof s_version);
+  copy_str(it, MESSAGE_KEY_LAST_BACKUP, s_backup, sizeof s_backup);
+  copy_str(it, MESSAGE_KEY_PC_STATE, s_pc, sizeof s_pc);
+  status_refresh_text();
+  if (s_menu) menu_layer_reload_data(s_menu);
+
+  if ((t = dict_find(it, MESSAGE_KEY_RESULT_OK)) && window_stack_contains_window(s_result_win)) {
+    bool ok = t->value->int32 != 0;
+    Tuple *text = dict_find(it, MESSAGE_KEY_RESULT_TEXT);
+    bool unlocked = ok && strcmp(s_title_buf, "Unlocking") == 0;
+    const char *title = !ok ? "Didn't work" : (unlocked ? "Unlocked" : (strcmp(s_title_buf, "Locking") == 0 ? "Locked" : "Done"));
+    show_result(false, ok, unlocked, title, text ? text->value->cstring : "");
+    if (ok) vibes_double_pulse(); else vibes_long_pulse();
+  }
+}
+
+static void outbox_failed(DictionaryIterator *it, AppMessageResult reason, void *c) {
+  if (window_stack_contains_window(s_result_win) && s_busy) {
+    show_result(false, false, false, "No phone", "Open the Pebble app on your phone and try again");
+    vibes_long_pulse();
+  }
+}
+
+#ifdef WK_DEMO
+// Screenshots: step through each screen with made-up answers.
+static int s_demo;
+static void demo_step(void *d) {
+  switch (s_demo++) {
+    case 0: break;
+    case 1: start_unlock(); s_code[0] = 4; s_code[1] = 2; s_code_pos = 2; s_code[2] = 7; layer_mark_dirty(s_code_layer); break;
+    case 2: window_stack_remove(s_code_win, false); show_result(true, false, false, "Unlocking", "Asking Home Assistant"); break;
+    case 3: show_result(false, true, true, "Unlocked", "Bitwarden is open on DESKTOP-CHRIS"); break;
+    case 4: show_result(false, false, false, "Didn't work", "Your PC is locked. Unlock Windows first."); break;
+    case 5: window_stack_pop(false);
+      snprintf(s_running, sizeof s_running, "Running"); snprintf(s_version, sizeof s_version, "1.35.2");
+      snprintf(s_backup, sizeof s_backup, "Today 9:41 PM"); snprintf(s_pc, sizeof s_pc, "Unlocked");
+      window_stack_push(s_status_win, true); break;
+    default: return;
+  }
+  app_timer_register(8000, demo_step, NULL);
+}
+#endif
+
+static void init(void) {
+  s_menu_win = window_create();
+  window_set_window_handlers(s_menu_win, (WindowHandlers){ .load = menu_load, .unload = menu_unload });
+  s_code_win = window_create();
+  window_set_click_config_provider(s_code_win, code_clicks);
+  window_set_window_handlers(s_code_win, (WindowHandlers){ .load = code_load, .unload = code_unload });
+  s_result_win = window_create();
+  window_set_window_handlers(s_result_win, (WindowHandlers){ .load = result_load, .unload = result_unload });
+  s_status_win = window_create();
+  window_set_window_handlers(s_status_win, (WindowHandlers){ .load = status_load, .unload = status_unload });
+
+  app_message_register_inbox_received(inbox);
+  app_message_register_outbox_failed(outbox_failed);
+  app_message_open(256, 128);
+  window_stack_push(s_menu_win, true);
+#ifdef WK_DEMO
+  s_autolock = 1;
+  app_timer_register(1500, demo_step, NULL);
+#endif
+}
+
+static void deinit(void) {
+  window_destroy(s_status_win); window_destroy(s_result_win); window_destroy(s_code_win); window_destroy(s_menu_win);
+}
+
+int main(void) { init(); app_event_loop(); deinit(); }
