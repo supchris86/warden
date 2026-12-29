@@ -53,7 +53,7 @@ class WardenAutofillService : AutofillService() {
         fun inlineFor(i: Int, title: String, sub: String) =
             if (Build.VERSION.SDK_INT >= 30 && inline != null && i < maxInline) Inline.presentation(this, inline, i, title, sub) else null
         if (vault != null && target.isIdentity) {
-            vault.items.filter { it.type == ItemType.IDENTITY && !it.deleted && !it.reprompt }.take(6).forEach { item ->
+            vault.items.filter { it.type == ItemType.IDENTITY && it.active && !it.reprompt }.take(6).forEach { item ->
                 identityDataset(target, item, presentation(this, item.name, identitySubtitle(item)), inlineFor(count, item.name, identitySubtitle(item)))
                     ?.let { response.addDataset(it); count++ }
             }

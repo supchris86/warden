@@ -133,7 +133,7 @@ internal fun Picker(target: FillTarget, all: List<VaultItem>, onPick: (VaultItem
     var query by remember { mutableStateOf("") }
     var reprompt by remember { mutableStateOf<VaultItem?>(null) }
     val wanted = if (target.isIdentity) ItemType.IDENTITY else ItemType.LOGIN
-    val logins = remember(all) { all.filter { it.type == wanted && !it.deleted } }
+    val logins = remember(all) { all.filter { it.type == wanted && it.active } }
     val matches = remember(logins) { if (target.isIdentity) emptyList() else target.matches(logins) }
     val shown = remember(query, logins) {
         val q = query.trim().lowercase()

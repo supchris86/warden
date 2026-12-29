@@ -36,6 +36,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Edit
@@ -177,6 +179,13 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked, startPage: Page = Page.List
     }
 }
 
+/** The trash shows deleted items (archived or not), the archive shows archived ones, every other list active ones. */
+private fun inView(item: VaultItem, filter: String): Boolean = when (filter) {
+    "trash" -> item.deleted
+    "archive" -> item.archived && !item.deleted
+    else -> item.active
+}
+
 private fun matches(item: VaultItem, filter: String): Boolean = when {
     filter == "all" -> true
     filter == "favorites" -> item.favorite
@@ -207,7 +216,7 @@ private fun VaultList(
     onBack: () -> Unit, autoFocus: Boolean = false,
 ) {
     val vault = s.vault
-    val shown = remember(vault, query, filter) { vault.items.filter { (it.deleted == (filter == "trash")) && matches(it, filter) && search(it, query) } }
+    val shown = remember(vault, query, filter) { vault.items.filter { inView(it, filter) && matches(it, filter) && search(it, query) } }
     var folderMenu by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     Scaffold(
@@ -216,7 +225,7 @@ private fun VaultList(
                 // A slim search pill with the generator and a menu beside it.
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 6.dp)) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Home") }
-                    SearchPill(query, onQuery, if (filter == "trash") "Search the trash" else "Search ${vault.items.count { !it.deleted }} items", Modifier.weight(1f), autoFocus)
+                    SearchPill(query, onQuery, when (filter) { "trash" -> "Search the trash"; "archive" -> "Search the archive"; else -> "Search ${vault.items.count { it.active }} items" }, Modifier.weight(1f), autoFocus)
                     IconButton(onClick = onGenerator) { Icon(Icons.Rounded.Password, "Generator") }
                     Box {
                         IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -225,6 +234,7 @@ private fun VaultList(
                             DropdownMenuItem(text = { Text("Send") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Send, null) }, onClick = { more = false; onPage(Page.Sends) })
                             DropdownMenuItem(text = { Text("Password health") }, leadingIcon = { Icon(Icons.Rounded.HealthAndSafety, null) }, onClick = { more = false; onPage(Page.Health) })
                             DropdownMenuItem(text = { Text("Folders") }, leadingIcon = { Icon(Icons.Rounded.Folder, null) }, onClick = { more = false; onPage(Page.Folders) })
+                            DropdownMenuItem(text = { Text("Archive") }, leadingIcon = { Icon(Icons.Rounded.Archive, null) }, onClick = { more = false; onFilter("archive") })
                             DropdownMenuItem(text = { Text("Trash") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { more = false; onFilter("trash") })
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text("Lock") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, onClick = { more = false; warden.lock() })
@@ -236,8 +246,9 @@ private fun VaultList(
                     SmallChip("All", filter == "all") { onFilter("all") }
                     if (filter == "codes") SmallChip("Verification codes", true) { onFilter("all") }
                     if (filter == "trash") SmallChip("Trash", true) { onFilter("all") }
+                    if (filter == "archive") SmallChip("Archive", true) { onFilter("all") }
                     SmallChip("Favorites", filter == "favorites") { onFilter("favorites") }
-                    ItemType.entries.filter { t -> vault.items.any { it.type == t && !it.deleted } }.forEach { t ->
+                    ItemType.entries.filter { t -> vault.items.any { it.type == t && it.active } }.forEach { t ->
                         SmallChip(plural(t), filter == "type:${t.name}") { onFilter("type:${t.name}") }
                     }
                     if (vault.folders.isNotEmpty() || vault.organizations.isNotEmpty() || vault.collections.isNotEmpty()) Box {
@@ -280,6 +291,10 @@ private fun VaultList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
             } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (filter == "archive") item(key = "archivenote") {
+                    Text("Archived items stay in your vault and in Password health, but don't show up in lists, search or autofill. Open one to put it back.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
+                }
                 if (filter == "trash") item(key = "trashnote") {
                     Text("Items in the trash are deleted for good after 30 days. Open one to restore it.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
@@ -370,6 +385,10 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                     IconButton(onClick = { confirmForever = true }) { Icon(Icons.Rounded.DeleteForever, "Delete for good") }
                 } else {
                     if (item.canEdit && item.problems == 0) IconButton(onClick = { if (unlocked) onEdit() else askPassword = true }) { Icon(Icons.Rounded.Edit, "Edit") }
+                    // Archiving is per user, so it works on organization items you may only view, too.
+                    IconButton(onClick = { act { warden.setArchived(item.id, !item.archived); toast(if (item.archived) "Back in your vault" else "Archived") } }) {
+                        if (item.archived) Icon(Icons.Rounded.Unarchive, "Take out of the archive") else Icon(Icons.Rounded.Archive, "Archive")
+                    }
                     if (item.problems == 0) IconButton(onClick = { if (unlocked) act { warden.cloneItem(item); toast("Copy saved as \"${item.name} - Clone\"") } else askPassword = true }) {
                         Icon(Icons.Rounded.FileCopy, "Clone")
                     }
@@ -387,6 +406,16 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                         Text(where, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                     if (item.favorite) Icon(Icons.Rounded.Star, "Favorite", tint = TypeColors.note)
+                }
+            }
+            if (item.archived && !item.deleted) item {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(16.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Archive, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+                        Text("Archived. It won't show up in search or autofill.", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(start = 12.dp).weight(1f))
+                        TextButton(onClick = { act { warden.setArchived(item.id, false); toast("Back in your vault") } }) { Text("Unarchive") }
+                    }
                 }
             }
             if (item.problems > 0) item {
@@ -651,6 +680,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
             Section(title = "Account") {
                 FieldRow("Signed in as", account?.first ?: "")
                 FieldRow("Server", account?.second ?: "")
+                ClientCertSettingRow(account?.second ?: warden.serverUrl ?: "")
                 val others = remember { warden.accounts().filter { !it.active } }
                 others.forEach { a ->
                     ListItem(modifier = Modifier.clickable { warden.switchAccount(a.id) }, leadingContent = { AccountBadge(a.email) },

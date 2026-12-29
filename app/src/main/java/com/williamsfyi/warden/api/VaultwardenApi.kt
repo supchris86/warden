@@ -49,6 +49,7 @@ class VaultwardenApi(
         if (res.code == 404) { res.close(); res = call(Request.Builder().url("$base/api/accounts/prelogin").post(body)) }
         res.use {
             val text = it.body?.string().orEmpty()
+            if (!it.isSuccessful && ClientCerts.looksRequired(text)) throw ApiException(CERT_NEEDED, it.code)
             if (!it.isSuccessful) throw ApiException(errorMessage(text) ?: "The server answered ${it.code}", it.code)
             val j = VaultReader.parse(text)
             return WardenCrypto.KdfParams(
@@ -153,6 +154,11 @@ class VaultwardenApi(
     /** Takes an item out of the trash. */
     fun restoreCipher(token: String, id: String): String = text(call(authed("/api/ciphers/$id/restore", token).put(empty)), "Couldn't restore the item")
 
+    /** Archives an item (for this user only) or puts it back in the vault. Answers with the item. */
+    fun archiveCipher(token: String, id: String, archive: Boolean): String =
+        text(call(authed("/api/ciphers/$id/${if (archive) "archive" else "unarchive"}", token).put(empty)),
+            if (archive) "Couldn't archive the item" else "Couldn't take the item out of the archive")
+
     /** Deletes an item for good (from the trash). */
     fun deleteCipher(token: String, id: String) { text(call(authed("/api/ciphers/$id", token).delete()), "Couldn't delete the item") }
 
@@ -214,6 +220,7 @@ class VaultwardenApi(
 
     private fun text(res: Response, what: String): String = res.use {
         val t = it.body?.string().orEmpty()
+        if (!it.isSuccessful && ClientCerts.looksRequired(t)) throw ApiException(CERT_NEEDED, it.code)
         if (!it.isSuccessful) throw ApiException(errorMessage(t)?.let { m -> "$what: $m" } ?: "$what (the server answered ${it.code})", it.code)
         t
     }
@@ -257,11 +264,14 @@ class VaultwardenApi(
         const val CLIENT_VERSION = "2025.12.0"
         private val JSON = "application/json; charset=utf-8".toMediaType()
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = ClientCerts.apply(OkHttpClient.Builder())
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false)
             .dns(TailscaleDns)
             .build()
+
+        const val CERT_NEEDED = "The server asked for a client certificate. Add one under Client certificate."
+
 
         /** "vault.example.com/" -> "https://vault.example.com". Plain http isn't allowed (Android blocks it too). */
         fun normaliseServer(input: String): String {
@@ -291,7 +301,8 @@ class VaultwardenApi(
 
         fun networkMessage(e: IOException): String = when (e) {
             is java.net.UnknownHostException -> e.message?.takeIf { it.length > 40 } ?: "Couldn't find that server. Check the address."
-            is javax.net.ssl.SSLException -> "The server's HTTPS certificate wasn't trusted."
+            is javax.net.ssl.SSLException -> if (ClientCerts.looksRequired(e.message) || ClientCerts.looksRequired(e.cause?.message)) CERT_NEEDED
+                else "The server's HTTPS certificate wasn't trusted."
             is java.net.SocketTimeoutException -> "The server took too long to answer."
             is java.net.ConnectException -> "Couldn't connect to the server."
             else -> e.message ?: "Network error"

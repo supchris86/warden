@@ -478,6 +478,17 @@ class Warden(private val context: Context) {
         if (restored.has("id")) applyChange { VaultWriter.replaceCipher(it, restored) } else sync()
     }
 
+    /** Archives an item, or takes it out of the archive. */
+    suspend fun setArchived(id: String, archive: Boolean) {
+        val answer = runCatching { VaultReader.parse(online { api, token -> api.archiveCipher(token, id, archive) }) }
+        answer.exceptionOrNull()?.let { e ->
+            if (e is VaultwardenApi.ApiException && e.status == 404) throw VaultwardenApi.ApiException("Your server doesn't support the archive yet. Vaultwarden 1.37 or later does.", 404)
+            throw e
+        }
+        val cipher = answer.getOrThrow()
+        if (cipher.has("id")) applyChange { VaultWriter.replaceCipher(it, cipher) } else refreshItem(id)
+    }
+
     suspend fun deleteForever(id: String) {
         online { api, token -> api.deleteCipher(token, id) }
         applyChange { VaultWriter.removeCipher(it, id) }

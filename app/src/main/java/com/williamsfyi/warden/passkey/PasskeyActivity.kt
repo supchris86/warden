@@ -151,7 +151,7 @@ class PasskeyActivity : FragmentActivity() {
         val rpName = json.optJSONObject("rp")?.optString("name").orEmpty().ifEmpty { rpId }
         val userName = json.optJSONObject("user")?.optString("name").orEmpty()
         // Logins for this site that don't have a passkey yet can take it.
-        val candidates = items.filter { it.type == ItemType.LOGIN && !it.deleted && it.canEdit && it.passkeys.isEmpty() &&
+        val candidates = items.filter { it.type == ItemType.LOGIN && it.active && it.canEdit && it.passkeys.isEmpty() &&
             it.login?.uris.orEmpty().any { u -> hostOf(u.uri)?.let { h -> h == rpId || rpId.endsWith(".$h") || h.endsWith(".$rpId") } == true } }
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Text("Save a passkey for $rpName", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp))

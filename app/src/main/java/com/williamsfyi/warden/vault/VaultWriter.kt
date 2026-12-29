@@ -57,7 +57,8 @@ data class ItemDraft(
  */
 object VaultWriter {
     /** Keys in a sync answer that describe the item on the server and aren't part of a request. */
-    private val RESPONSE_ONLY = listOf("id", "object", "revisionDate", "creationDate", "deletedDate", "archivedDate", "edit",
+    // archivedDate is sent back as it was: Vaultwarden reads a missing or null one as "unarchive".
+    private val RESPONSE_ONLY = listOf("id", "object", "revisionDate", "creationDate", "deletedDate", "edit",
         "viewPassword", "permissions", "collectionIds", "attachments", "organizationUseTotp", "data")
 
     /**
@@ -75,6 +76,7 @@ object VaultWriter {
         val r = raw?.let { JSONObject(it.toString()) } ?: JSONObject()
         val revision = raw?.str("revisionDate")
         RESPONSE_ONLY.forEach { r.remove(it) }
+        if (draft.id == null) r.remove("archivedDate") // a clone or a new item starts out in the vault
         if (revision != null) r.put("lastKnownRevisionDate", revision)
         if (raw == null) r.put("organizationId", JSONObject.NULL)
         r.put("type", draft.type.code)

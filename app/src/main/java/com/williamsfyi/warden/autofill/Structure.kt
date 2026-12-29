@@ -32,7 +32,7 @@ class FillTarget(
     val uri: String get() = webDomain?.let { "https://${it.removePrefix("www.")}" } ?: "androidapp://$packageName"
 
     /** Logins that belong to this screen: same site (or a subdomain of it) for web pages, the app's id for apps. */
-    fun matches(items: List<VaultItem>): List<VaultItem> = items.filter { it.type == ItemType.LOGIN && !it.deleted && matches(it) }
+    fun matches(items: List<VaultItem>): List<VaultItem> = items.filter { it.type == ItemType.LOGIN && it.active && matches(it) }
 
     fun matches(item: VaultItem): Boolean {
         val uris = item.login?.uris.orEmpty()

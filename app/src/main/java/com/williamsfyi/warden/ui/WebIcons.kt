@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit
 object WebIcons {
     private val memory = LruCache<String, Bitmap>(200)
     private val missing = HashSet<String>()
-    private val http = OkHttpClient.Builder().dns(TailscaleDns).connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+    private val http = com.williamsfyi.warden.api.ClientCerts.apply(OkHttpClient.Builder()).dns(TailscaleDns).connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
 
     suspend fun load(context: Context, server: String, host: String): Bitmap? {
         memory.get(host)?.let { return it }

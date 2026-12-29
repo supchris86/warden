@@ -23,6 +23,7 @@ class WardenApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.williamsfyi.warden.api.ClientCerts.init(this)
         warden = Warden(this)
         // The auto-lock timer runs while Warden is in the background.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

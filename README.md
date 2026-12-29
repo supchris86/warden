@@ -12,6 +12,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 
 - [Features](#features)
 - [Getting started](#getting-started)
+- [Client certificates (mutual TLS)](#client-certificates-mutual-tls)
 - [Self-hosting over Tailscale](#self-hosting-over-tailscale)
 - [How Warden keeps your vault safe](#how-warden-keeps-your-vault-safe)
 - [Autofill and passkeys](#autofill-and-passkeys)
@@ -38,6 +39,9 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Add, edit, clone and delete** items.
   - An edit starts from the item exactly as the server sent it. Anything Warden doesn't show (passkeys, attachments, URI match rules, linked fields, the item's own key) stays as it was.
   - A changed password goes into the password history.
+- **Archive**: tuck away items you rarely use. They stay in your vault (and in Password health) but leave your lists,
+  search and autofill. Open the Archive from Home or the menu to find one or put it back. Archiving is per user, like
+  favorites, and needs Vaultwarden 1.37 or later.
 - **Trash**: restore items, or delete them for good.
 - **Folders**: create, rename and delete them.
 - **QR codes**: scan one to add an authenticator key.
@@ -94,6 +98,22 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
    - Optional: turn on **Fallback autofill** for apps that ignore Android's autofill.
 5. Optional: add Warden's tiles from the Quick Settings edit screen (pull down twice, then the pencil).
 6. Moving from another password manager on the same phone? Settings → Import → **Another app on this phone**.
+
+## Client certificates (mutual TLS)
+
+If your server only lets in devices that show a certificate of their own (for example a reverse proxy with client
+authentication turned on), give Warden that certificate:
+
+- On the sign-in screen: **Advanced → Server needs a client certificate?** (it also shows up by itself when the
+  server asks for one). For an account you're already in: **Settings → Account → Client certificate**.
+- **Import a certificate file**: a `.p12` or `.pfx` file with its password. Warden seals it with the phone's Keystore,
+  like the vault, and it never leaves the phone.
+- **Use one installed on this phone**: pick a certificate from Android's own store (Settings → Security → Encryption &
+  credentials). Android asks you once to let Warden use it.
+
+Warden offers the certificate only to that server, on every connection it makes there: sign-in, sync, attachments,
+icons, live updates and sign-in approvals. Each server can have its own. Signing out leaves the certificate in place;
+remove it from the same screen.
 
 ## Self-hosting over Tailscale
 
@@ -193,7 +213,7 @@ CI runs the tests and builds the debug APK, the release APK and the Play bundle 
 app/src/main/java/com/williamsfyi/warden/
   Warden.kt     app state: session, keys, screens, saving, syncing
   Biometric.kt  biometric key wrapping
-  api/          Vaultwarden API, Tailscale DNS fallback, connection test
+  api/          Vaultwarden API, Tailscale DNS fallback, connection test, client certificates
   crypto/       KDFs, EncStrings, RSA, HKDF, TOTP
   vault/        reading and writing items, generator, health, fingerprint,
                 imports, exports, Credential Exchange format, email aliases
@@ -211,6 +231,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.10.0 | Archive items; client certificates (mutual TLS) for self-hosted servers |
 | 0.9.0 | Credential Exchange with other password managers; encrypted, password-protected and CSV exports; identity autofill; fallback autofill; Quick Settings tiles |
 | 0.8.0 | Several accounts; add and delete attachments; file Sends; email aliases in the username generator |
 | 0.7.0 | Sign-in approvals: approve "Log in with device" from a notification, the app or your watch |

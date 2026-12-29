@@ -63,7 +63,7 @@ class SecureStore(context: Context, private val prefix: String = "") {
     /** Removes this account's files (the first account's are the ones without an account prefix). */
     fun clear() {
         dir.listFiles()?.forEach { f ->
-            val mine = if (prefix.isEmpty()) !f.name.startsWith(ACCOUNT_PREFIX) else f.name.startsWith(prefix)
+            val mine = if (prefix.isEmpty()) !f.name.startsWith(ACCOUNT_PREFIX) && !f.name.startsWith(SHARED_PREFIX) else f.name.startsWith(prefix)
             if (mine) f.delete()
         }
     }
@@ -72,6 +72,8 @@ class SecureStore(context: Context, private val prefix: String = "") {
         private const val ALIAS = "warden-store"
         /** Files of accounts added after the first start with this, then the account's id: "acct-1a2b3c4d-session". */
         const val ACCOUNT_PREFIX = "acct-"
+        /** Files that belong to the phone, not an account (client certificates); signing out leaves them. */
+        const val SHARED_PREFIX = "shared-"
     }
 }
 

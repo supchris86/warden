@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
@@ -93,7 +94,7 @@ fun HomeScreen(
     onSearch: () -> Unit, onNew: (ItemType) -> Unit,
 ) {
     val vault = s.vault
-    val live = remember(vault) { vault.items.filter { !it.deleted } }
+    val live = remember(vault) { vault.items.filter { it.active } }
     val byId = remember(live) { live.associateBy { it.id } }
     val recent = remember(live, warden.recentIds) { warden.recentIds.mapNotNull { byId[it] } }
     val modified = remember(live) { live.sortedByDescending { it.revisionDate ?: "" }.take(5) }
@@ -205,6 +206,8 @@ fun HomeScreen(
                         RowDivider(); NavRow(Icons.Rounded.HealthAndSafety, Color(0xFF43A047), "Password health", null) { onPage(Page.Health) }
                         RowDivider(); NavRow(Icons.Rounded.Password, MaterialTheme.colorScheme.primary, "Generator", null) { onPage(Page.Generator) }
                         RowDivider(); NavRow(Icons.Rounded.Folder, MaterialTheme.colorScheme.onSurfaceVariant, "Manage folders", null) { onPage(Page.Folders) }
+                        val archived = vault.items.count { it.archived && !it.deleted }
+                        if (archived > 0) { RowDivider(); NavRow(Icons.Rounded.Archive, MaterialTheme.colorScheme.onSurfaceVariant, "Archive", archived) { onBrowse("archive") } }
                         RowDivider(); NavRow(Icons.Rounded.Delete, MaterialTheme.colorScheme.error, "Trash", vault.items.count { it.deleted }) { onBrowse("trash") }
                     }
                 }

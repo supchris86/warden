@@ -99,7 +99,7 @@ class WardenCredentialService : CredentialProviderService() {
         /** The vault's passkeys for [rpId], decrypted. */
         fun find(warden: Warden, rpId: String): List<Match> {
             val vault = warden.vault ?: return emptyList()
-            return vault.items.filter { !it.deleted && it.passkeys.isNotEmpty() }.flatMap { item ->
+            return vault.items.filter { it.active && it.passkeys.isNotEmpty() }.flatMap { item ->
                 warden.withKeys { keys ->
                     val key = VaultWriter.keyFor(warden.rawItem(item.id), keys) ?: return@withKeys emptyList()
                     item.passkeys.mapNotNull { WebAuthn.decrypt(it, key) }.filter { it.rpId == rpId }.map { Match(item.id, item.name, it) }

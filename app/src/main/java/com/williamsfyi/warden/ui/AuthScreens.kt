@@ -143,6 +143,8 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
         OutlinedTextField(server, { server = it }, label = { Text("Server address") }, placeholder = { Text("https://vault.example.com") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
             supportingText = { Text("Your Vaultwarden's https:// address") }, modifier = Modifier.fillMaxWidth())
+        // Shown when a certificate is set, or the server just asked for one; otherwise it's under Advanced.
+        ClientCertLink(server, show = s.error == com.williamsfyi.warden.api.VaultwardenApi.CERT_NEEDED)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, autoCorrectEnabled = false),
@@ -156,6 +158,7 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
         if (advanced) {
+            if (com.williamsfyi.warden.api.ClientCerts.forServer(server) == null) ClientCertLink(server, show = server.isNotBlank())
             OutlinedTextField(ip, { ip = it.trim() }, label = { Text("Server's Tailscale IP (optional)") }, placeholder = { Text("100.x.y.z") },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 supportingText = { Text("Only if the phone can't find the address. It's in the Tailscale app under Machines.") },
