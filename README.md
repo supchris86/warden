@@ -91,6 +91,9 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
    - Turn on **Unlock with biometrics**.
    - Choose Warden for **Autofill**.
    - On Android 14+, turn Warden on under **Passwords, passkeys & accounts**.
+   - Optional: turn on **Fallback autofill** for apps that ignore Android's autofill.
+5. Optional: add Warden's tiles from the Quick Settings edit screen (pull down twice, then the pencil).
+6. Moving from another password manager on the same phone? Settings → Import → **Another app on this phone**.
 
 ## Self-hosting over Tailscale
 
@@ -192,11 +195,15 @@ app/src/main/java/com/williamsfyi/warden/
   Biometric.kt  biometric key wrapping
   api/          Vaultwarden API, Tailscale DNS fallback, connection test
   crypto/       KDFs, EncStrings, RSA, HKDF, TOTP
-  vault/        reading and writing items, generator, health, fingerprint
+  vault/        reading and writing items, generator, health, fingerprint,
+                imports, exports, Credential Exchange format, email aliases
   store/        Keystore-sealed files
   approvals/    sign-in approvals service, notification and its buttons
   autofill/     autofill service and its unlock / picker screen
   passkey/      Credential Manager provider, WebAuthn, origin checks
+  exchange/     Credential Exchange: sending to and importing from other apps
+  accessibility/ fallback autofill (accessibility service and its picker)
+  tile/         Quick Settings tiles
   ui/           Compose screens
 ```
 
