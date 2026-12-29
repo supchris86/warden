@@ -25,7 +25,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 ## Features
 
 **Your vault**
-- **Home screen**:
+- **Vault screen**:
   - Quick cards copy a password or a live 2-step code with one tap.
   - Favorites, Recently used and Recently changed sections fold open and closed.
   - Categories, folders, collections and tools follow below.
@@ -40,7 +40,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
   - An edit starts from the item exactly as the server sent it. Anything Warden doesn't show (passkeys, attachments, URI match rules, linked fields, the item's own key) stays as it was.
   - A changed password goes into the password history.
 - **Archive**: tuck away items you rarely use. They stay in your vault (and in Password health) but leave your lists,
-  search and autofill. Open the Archive from Home or the menu to find one or put it back. Archiving is per user, like
+  search and autofill. Open the Archive from the Vault screen or the menu to find one or put it back. Archiving is per user, like
   favorites, and needs Vaultwarden 1.37 or later.
 - **Trash**: restore items, or delete them for good.
 - **Folders**: create, rename and delete them.
@@ -231,6 +231,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.10.1 | The main screen is called Vault instead of Home |
 | 0.10.0 | Archive items; client certificates (mutual TLS) for self-hosted servers |
 | 0.9.0 | Credential Exchange with other password managers; encrypted, password-protected and CSV exports; identity autofill; fallback autofill; Quick Settings tiles |
 | 0.8.0 | Several accounts; add and delete attachments; file Sends; email aliases in the username generator |

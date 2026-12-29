@@ -224,7 +224,7 @@ private fun VaultList(
             Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                 // A slim search pill with the generator and a menu beside it.
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 6.dp)) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Home") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Vault") }
                     SearchPill(query, onQuery, when (filter) { "trash" -> "Search the trash"; "archive" -> "Search the archive"; else -> "Search ${vault.items.count { it.active }} items" }, Modifier.weight(1f), autoFocus)
                     IconButton(onClick = onGenerator) { Icon(Icons.Rounded.Password, "Generator") }
                     Box {

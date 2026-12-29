@@ -139,7 +139,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        Text("Home", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp), modifier = Modifier.padding(top = 10.dp))
+                        Text("Vault", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp), modifier = Modifier.padding(top = 10.dp))
                         Text(vault.name ?: vault.email, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

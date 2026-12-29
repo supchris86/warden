@@ -13,8 +13,8 @@ android {
         applicationId = "com.williamsfyi.warden"
         minSdk = 26
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.10.0"
+        versionCode = 14
+        versionName = "0.10.1"
     }
 
     buildTypes {
