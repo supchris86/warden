@@ -13,8 +13,8 @@ android {
         applicationId = "com.williamsfyi.warden"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.8.0"
+        versionCode = 12
+        versionName = "0.9.0"
     }
 
     buildTypes {
@@ -49,6 +49,9 @@ dependencies {
     implementation(libs.bouncycastle)
     implementation(libs.biometric)
     implementation(libs.credentials)
+    // Credential Exchange: moving passwords and passkeys between password managers on the phone.
+    implementation(libs.providerevents)
+    implementation(libs.providerevents.play)
     implementation(libs.autofill)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)

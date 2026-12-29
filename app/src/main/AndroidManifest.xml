@@ -45,6 +45,31 @@
             android:theme="@style/Theme.Warden"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".accessibility.AccessibilityFillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Warden"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Credential Exchange: another password manager on the phone importing from Warden. -->
+        <activity
+            android:name=".exchange.CredentialExportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/export_activity_label"
+            android:requireContentUriPermissionFromCaller="write"
+            android:theme="@style/Theme.Warden"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="androidx.identitycredentials.action.IMPORT_CREDENTIALS" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
@@ -74,6 +99,35 @@
                 <action android:name="android.service.credentials.CredentialProviderService" />
             </intent-filter>
             <meta-data android:name="android.credentials.provider" android:resource="@xml/credential_provider" />
+        </service>
+        <!-- Fallback autofill for apps without autofill support. Reads the app in front only when asked. -->
+        <service
+            android:name=".accessibility.WardenAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service" />
+        </service>
+
+        <!-- Quick Settings tiles. -->
+        <service android:name=".tile.VaultTile" android:exported="true" android:icon="@drawable/ic_stat_warden" android:label="@string/tile_vault"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tile.GenerateTile" android:exported="true" android:icon="@drawable/ic_tile_generate" android:label="@string/tile_generate"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tile.LockTile" android:exported="true" android:icon="@drawable/ic_tile_lock" android:label="@string/tile_lock"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tile.FillTile" android:exported="true" android:icon="@drawable/ic_tile_fill" android:label="@string/tile_fill"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
         <service
             android:name=".approvals.ApprovalService"

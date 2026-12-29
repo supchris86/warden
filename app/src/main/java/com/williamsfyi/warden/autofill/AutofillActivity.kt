@@ -62,6 +62,7 @@ class AutofillActivity : FragmentActivity() {
             intent.getStringExtra(EXTRA_PACKAGE) ?: "", intent.getStringExtra(EXTRA_DOMAIN),
             intent.ids(EXTRA_USER_IDS), intent.ids(EXTRA_PASSWORD_IDS),
             intent.getStringExtra(EXTRA_USERNAME), intent.getStringExtra(EXTRA_PASSWORD),
+            intent.ids(EXTRA_IDENTITY_IDS).zip(intent.getStringArrayListExtra(EXTRA_IDENTITY_KEYS).orEmpty()),
         )
         val saving = intent.getBooleanExtra(EXTRA_SAVE, false)
         setContent {
@@ -85,6 +86,11 @@ class AutofillActivity : FragmentActivity() {
     }
 
     private fun pick(item: VaultItem, target: FillTarget) {
+        if (target.isIdentity) {
+            val ds = WardenAutofillService.identityDataset(target, item, WardenAutofillService.presentation(this, item.name, WardenAutofillService.identitySubtitle(item)))
+            if (ds == null) { Toast.makeText(this, "That identity has nothing for these boxes", Toast.LENGTH_SHORT).show(); return }
+            setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, ds)); finish(); return
+        }
         val warden = (application as WardenApp).warden
         val view = WardenAutofillService.presentation(this, item.name, item.login?.username ?: "")
         val dataset = WardenAutofillService.dataset(this, target, item, view)
@@ -106,10 +112,14 @@ class AutofillActivity : FragmentActivity() {
         private const val EXTRA_USERNAME = "username"
         private const val EXTRA_PASSWORD = "password"
         private const val EXTRA_SAVE = "save"
+        private const val EXTRA_IDENTITY_IDS = "identityIds"
+        private const val EXTRA_IDENTITY_KEYS = "identityKeys"
 
         private fun base(context: Context, t: FillTarget) = Intent(context, AutofillActivity::class.java)
             .putExtra(EXTRA_PACKAGE, t.packageName).putExtra(EXTRA_DOMAIN, t.webDomain)
             .putIds(EXTRA_USER_IDS, t.usernameIds).putIds(EXTRA_PASSWORD_IDS, t.passwordIds)
+            .putIds(EXTRA_IDENTITY_IDS, t.identityFields.map { it.first })
+            .putStringArrayListExtra(EXTRA_IDENTITY_KEYS, ArrayList(t.identityFields.map { it.second }))
 
         fun fillIntent(context: Context, t: FillTarget) = base(context, t)
 
@@ -119,27 +129,29 @@ class AutofillActivity : FragmentActivity() {
 }
 
 @Composable
-private fun Picker(target: FillTarget, all: List<VaultItem>, onPick: (VaultItem) -> Unit) {
+internal fun Picker(target: FillTarget, all: List<VaultItem>, onPick: (VaultItem) -> Unit) {
     var query by remember { mutableStateOf("") }
     var reprompt by remember { mutableStateOf<VaultItem?>(null) }
-    val logins = remember(all) { all.filter { it.type == ItemType.LOGIN && !it.deleted } }
-    val matches = remember(logins) { target.matches(logins) }
+    val wanted = if (target.isIdentity) ItemType.IDENTITY else ItemType.LOGIN
+    val logins = remember(all) { all.filter { it.type == wanted && !it.deleted } }
+    val matches = remember(logins) { if (target.isIdentity) emptyList() else target.matches(logins) }
     val shown = remember(query, logins) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) matches + (logins - matches.toSet())
-        else logins.filter { it.name.lowercase().contains(q) || it.login?.username?.lowercase()?.contains(q) == true || it.host?.contains(q) == true }
+        else logins.filter { it.name.lowercase().contains(q) || it.login?.username?.lowercase()?.contains(q) == true || it.host?.contains(q) == true ||
+            it.identity?.byKey?.values?.any { v -> v.lowercase().contains(q) } == true }
     }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         Text("Fill in ${target.label}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         OutlinedTextField(query, { query = it }, singleLine = true, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            placeholder = { Text("Search logins") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            placeholder = { Text(if (target.isIdentity) "Search identities" else "Search logins") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
             if (query.isBlank() && matches.isNotEmpty()) item { Header("For this ${if (target.webDomain != null) "site" else "app"}") }
             items(shown, key = { it.id }) { item ->
                 if (query.isBlank() && matches.isNotEmpty() && item == shown.getOrNull(matches.size)) Header("All logins")
                 ListItem(
                     headlineContent = { Text(item.name) },
-                    supportingContent = { Text(listOfNotNull(item.login?.username, item.host).joinToString(" · ")) },
+                    supportingContent = { Text(if (target.isIdentity) WardenAutofillService.identitySubtitle(item) else listOfNotNull(item.login?.username, item.host).joinToString(" · ")) },
                     modifier = Modifier.clickable { if (item.reprompt) reprompt = item else onPick(item) },
                 )
                 HorizontalDivider()

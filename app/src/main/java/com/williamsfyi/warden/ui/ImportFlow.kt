@@ -43,7 +43,8 @@ private sealed interface ImportStep {
     data object Pick : ImportStep
     data class HowTo(val source: ImportSource) : ImportStep
     data object Reading : ImportStep
-    data class Review(val source: ImportSource, val plan: ImportPlan) : ImportStep
+    data class Review(val label: String, val plan: ImportPlan, val fromFile: Boolean = true) : ImportStep
+    data object Exchanging : ImportStep
     data class Importing(val count: Int) : ImportStep
     data class Failed(val message: String) : ImportStep
 }
@@ -72,7 +73,7 @@ fun ImportFlow(warden: Warden, onClose: () -> Unit) {
                     } ?: throw IllegalArgumentException("Couldn't open that file.")
                     try { source.read(bytes) } finally { bytes.fill(0) }
                 }
-                if (plan.items.isEmpty()) ImportStep.Failed("No items found in that file. Is it a ${source.label} export?") else ImportStep.Review(source, plan)
+                if (plan.items.isEmpty()) ImportStep.Failed("No items found in that file. Is it a ${source.label} export?") else ImportStep.Review(source.label, plan)
             } catch (e: Exception) {
                 ImportStep.Failed(e.message ?: "Couldn't read that file.")
             }
@@ -84,6 +85,23 @@ fun ImportFlow(warden: Warden, onClose: () -> Unit) {
             onDismissRequest = onClose, title = { Text("Import from") },
             text = {
                 Column {
+                    // Credential Exchange: Android asks which password manager on the phone to bring things over from.
+                    Text("Another app on this phone", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val activity = context as? android.app.Activity ?: return@clickable
+                            step = ImportStep.Exchanging
+                            scope.launch {
+                                step = try {
+                                    val (from, plan) = com.williamsfyi.warden.exchange.Exchange.importFromAnotherApp(activity)
+                                    if (plan.items.isEmpty()) ImportStep.Failed("$from didn't send any items Warden can keep.") else ImportStep.Review(from, plan, fromFile = false)
+                                } catch (e: androidx.credentials.providerevents.exception.ImportCredentialsCancellationException) { ImportStep.Pick
+                                } catch (e: androidx.credentials.providerevents.exception.ImportCredentialsNoExportOptionException) {
+                                    ImportStep.Failed("No other password manager on this phone offers to share. It needs to support Credential Exchange (Android 14 or later, with an up-to-date Google Play services).")
+                                } catch (e: Exception) { ImportStep.Failed(e.message ?: "The import didn't go through.") }
+                            }
+                        }.padding(vertical = 14.dp))
+                    Text("Passwords, passkeys, cards and addresses, straight from another password manager (Credential Exchange).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ImportSource.entries.forEach { src ->
                         Text(src.label, style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.fillMaxWidth().clickable { source = src; step = ImportStep.HowTo(src) }.padding(vertical = 14.dp))
@@ -105,9 +123,10 @@ fun ImportFlow(warden: Warden, onClose: () -> Unit) {
             dismissButton = { TextButton(onClick = { step = ImportStep.Pick }) { Text("Back") } },
         )
         ImportStep.Reading -> Busy("Reading the export…")
+        ImportStep.Exchanging -> Busy("Waiting for the other app…")
         is ImportStep.Review -> AlertDialog(
             onDismissRequest = onClose, title = { Text("Import ${s.plan.items.size} items?") },
-            text = { Text(summary(s.source, s.plan)) },
+            text = { Text(summary(s.label, s.plan, s.fromFile)) },
             confirmButton = {
                 TextButton(onClick = {
                     val plan = s.plan
@@ -115,7 +134,7 @@ fun ImportFlow(warden: Warden, onClose: () -> Unit) {
                     scope.launch {
                         step = try {
                             val n = warden.importItems(plan.items)
-                            android.widget.Toast.makeText(context, "Imported $n items from ${s.source.label}. You can delete the export file now.", android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(context, "Imported $n items from ${s.label}." + (if (s.fromFile) " You can delete the export file now." else ""), android.widget.Toast.LENGTH_LONG).show()
                             onClose(); return@launch
                         } catch (e: Exception) { ImportStep.Failed(e.message ?: "The import didn't go through.") }
                     }
@@ -141,14 +160,16 @@ private fun Busy(text: String) {
     })
 }
 
-private fun summary(source: ImportSource, plan: ImportPlan): String {
+private fun summary(label: String, plan: ImportPlan, fromFile: Boolean): String {
     val names = mapOf(ItemType.LOGIN to "logins", ItemType.CARD to "cards", ItemType.IDENTITY to "identities", ItemType.NOTE to "secure notes", ItemType.SSH_KEY to "SSH keys")
     val parts = plan.counts.entries.sortedByDescending { it.value }.map { "${it.value} ${names[it.key]}" }
     val folders = plan.items.mapNotNull { it.folder }.distinct().size
     return buildString {
-        append("From ${source.label} (${plan.format}): ").append(parts.joinToString(", ")).append('.')
+        append("From $label (${plan.format}): ").append(parts.joinToString(", ")).append('.')
+        val passkeys = plan.items.sumOf { it.passkeys.size }
+        if (passkeys > 0) append(" With $passkeys passkey${if (passkeys == 1) "" else "s"}.")
         if (folders > 0) append(" They go into $folders folder${if (folders == 1) "" else "s"}.")
-        if (plan.skippedDocuments > 0) append("\n\n${plan.skippedDocuments} document${if (plan.skippedDocuments == 1) "" else "s"} (files) can't be brought over; save them from ${source.label} first.")
+        if (plan.skippedDocuments > 0) append("\n\n${plan.skippedDocuments} document${if (plan.skippedDocuments == 1) "" else "s"} (files) can't be brought over; save them from $label first.")
         if (plan.skippedTrashed > 0) append("\n\n${plan.skippedTrashed} item${if (plan.skippedTrashed == 1) " is" else "s are"} in the trash and won't be imported.")
         append("\n\nItems that are already in your vault will be added again.")
     }

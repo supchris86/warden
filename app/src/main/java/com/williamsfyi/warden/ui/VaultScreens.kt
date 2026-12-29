@@ -606,14 +606,31 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
     var pinDialog by remember { mutableStateOf(false) }
     var exportConfirm by remember { mutableStateOf(false) }
     var exportReady by remember { mutableStateOf(false) }
+    var exportFormat by remember { mutableStateOf<ExportFormat?>(null) }
+    var exportPassword by remember { mutableStateOf<String?>(null) }
+    var askExportPassword by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     val settingsScope = rememberCoroutineScope()
-    val saveExport = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val saveExport = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val format = exportFormat ?: return@rememberLauncherForActivityResult
+        val password = exportPassword
+        exportPassword = null
         if (uri != null) settingsScope.launch {
-            val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(com.williamsfyi.warden.vault.Export.json(s.vault).toByteArray()) } } }.isSuccess
-            android.widget.Toast.makeText(context, if (ok) "Vault exported. Keep the file safe; it isn't encrypted." else "Couldn't save the file", android.widget.Toast.LENGTH_LONG).show()
+            val result = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val text = when (format) {
+                    ExportFormat.JSON -> com.williamsfyi.warden.vault.Export.json(s.vault)
+                    ExportFormat.CSV -> com.williamsfyi.warden.vault.Export.csv(s.vault)
+                    ExportFormat.ACCOUNT -> warden.exportAccountEncrypted()
+                    ExportFormat.PASSWORD -> com.williamsfyi.warden.vault.Export.passwordProtected(com.williamsfyi.warden.vault.Export.json(s.vault), password ?: error("No password"))
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } }
+            } }
+            android.widget.Toast.makeText(context, if (result.isSuccess) format.done else "Couldn't save the file: ${result.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
         }
+    }
+    fun startExport(f: ExportFormat) {
+        exportFormat = f
+        saveExport.launch("warden-export-${java.time.LocalDate.now()}${if (f == ExportFormat.CSV) ".csv" else ".json"}")
     }
     var shots by remember { mutableStateOf(warden.allowScreenshots) }
     val fingerprint = remember(s.vault) {
@@ -622,7 +639,9 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
     }
     var bio by remember { mutableStateOf(warden.biometricEnabled) }
     var autofillOn by remember { mutableStateOf(Integrations.autofillEnabled(context)) }
-    LifecycleResumeEffect(Unit) { autofillOn = Integrations.autofillEnabled(context); onPauseOrDispose { } }
+    var a11yOn by remember { mutableStateOf(com.williamsfyi.warden.accessibility.WardenAccessibilityService.isEnabled(context)) }
+    var a11yDisclosure by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { autofillOn = Integrations.autofillEnabled(context); a11yOn = com.williamsfyi.warden.accessibility.WardenAccessibilityService.isEnabled(context); onPauseOrDispose { } }
     val activity = context as? androidx.fragment.app.FragmentActivity
     fun enableBio() { if (activity != null) BiometricPrompts.enable(activity, warden) { bio = it } }
     Scaffold(topBar = {
@@ -672,6 +691,8 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
             Section(title = "Filling in") {
                 SettingRow("Autofill", if (autofillOn) "Warden fills in passwords in apps and browsers" else "Off. Tap to choose Warden as your autofill service",
                     Icons.Rounded.AutoAwesome) { Integrations.openAutofillSettings(context) }
+                SettingRow("Fallback autofill", if (a11yOn) "On: tap Fill with Warden in Quick Settings or the accessibility button in apps without autofill"
+                    else "For apps that don't support autofill (uses Accessibility)", Icons.Rounded.AutoAwesome) { if (a11yOn) com.williamsfyi.warden.accessibility.WardenAccessibilityService.openSettings(context) else a11yDisclosure = true }
                 if (android.os.Build.VERSION.SDK_INT >= 34) SettingRow("Passkeys and passwords",
                     "Turn Warden on under Passwords, passkeys & accounts", Icons.Rounded.Key) { Integrations.openCredentialSettings(context) }
             }
@@ -684,7 +705,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
             }
             Section(title = "Your data") {
                 SettingRow("Import from another app", "1Password, LastPass or Keeper", Icons.Rounded.Upload) { importing = true }
-                SettingRow("Export vault", "A JSON file you can import into Bitwarden or Vaultwarden", Icons.Rounded.Download) { exportConfirm = true }
+                SettingRow("Export vault", "JSON, CSV, or an encrypted file for Bitwarden or Vaultwarden", Icons.Rounded.Download) { exportConfirm = true }
             }
             Section(title = "About") {
                 FieldRow("Warden", "Version ${warden.appVersion}")
@@ -706,12 +727,70 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
         settingsScope.launch { runCatching { warden.enablePin(code) }.onSuccess { pinOn = true } }
     })
     if (importing) ImportFlow(warden, onClose = { importing = false })
+    // Google Play asks apps that use Accessibility to say plainly what they do with it before it's turned on.
+    if (a11yDisclosure) ConfirmDialog("Fallback autofill uses Accessibility",
+        "Some apps don't work with Android's autofill. For those, Warden can use Android's Accessibility service.\n\n" +
+        "What it does: only when you tap Fill with Warden in Quick Settings or the accessibility button, Warden reads the screen of the app in front to find its username and password boxes, then types the login you pick into them.\n\n" +
+        "What it doesn't do: it doesn't read anything at any other time, doesn't keep what it read, and doesn't send it anywhere.\n\n" +
+        "Next, find \"Warden autofill (fallback)\" in Accessibility and turn it on.", "Turn on",
+        onConfirm = { a11yDisclosure = false; com.williamsfyi.warden.accessibility.WardenAccessibilityService.openSettings(context) }, onDismiss = { a11yDisclosure = false })
     if (exportConfirm) RepromptDialog(warden, onDone = { ok -> exportConfirm = false; if (ok) exportReady = true })
-    if (exportReady) ConfirmDialog("Export unencrypted?", "The file will hold every password in plain text. Store it somewhere safe and delete it when you're done.", "Export",
-        onConfirm = { exportReady = false; saveExport.launch("warden-export-${java.time.LocalDate.now()}.json") }, onDismiss = { exportReady = false })
+    if (exportReady) ExportFormatDialog(onPick = { f ->
+        exportReady = false
+        if (f == ExportFormat.PASSWORD) askExportPassword = true else startExport(f)
+    }, onDismiss = { exportReady = false })
+    if (askExportPassword) ExportPasswordDialog(onDone = { pw ->
+        askExportPassword = false
+        if (pw != null) { exportPassword = pw; startExport(ExportFormat.PASSWORD) }
+    })
     if (confirmSignOut) ConfirmDialog("Sign out of ${account?.first ?: "Warden"}?", "Your vault stays on your server. Warden removes this account's copy from this phone." +
         (if (warden.accounts().size > 1) " Your other accounts stay." else ""), "Sign out",
         onConfirm = { confirmSignOut = false; warden.signOut() }, onDismiss = { confirmSignOut = false })
+}
+
+/** The kinds of export (Settings, Export vault). */
+enum class ExportFormat(val title: String, val about: String, val done: String) {
+    ACCOUNT("Encrypted, this account", "Stays encrypted with your account's keys. Only this account can import it again.", "Vault exported, encrypted for this account."),
+    PASSWORD("Encrypted, with a password", "Encrypted with a password you choose. Any Bitwarden-compatible app can import it with that password.", "Vault exported, encrypted with your password."),
+    JSON("JSON (not encrypted)", "Every item, readable by anyone who has the file.", "Vault exported. Keep the file safe; it isn't encrypted."),
+    CSV("CSV (not encrypted)", "Logins and secure notes only, readable by anyone who has the file. For spreadsheets and other apps.", "Vault exported as CSV. Keep the file safe; it isn't encrypted."),
+}
+
+@Composable
+private fun ExportFormatDialog(onPick: (ExportFormat) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss, title = { Text("Export as") },
+        text = {
+            Column {
+                ExportFormat.entries.forEach { f ->
+                    ListItem(modifier = Modifier.clickable { onPick(f) }, headlineContent = { Text(f.title) }, supportingContent = { Text(f.about) },
+                        leadingContent = { Icon(if (f == ExportFormat.ACCOUNT || f == ExportFormat.PASSWORD) Icons.Rounded.Lock else Icons.Rounded.Download, null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent))
+                }
+                Text("Personal items only; items in organizations aren't included.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+@Composable
+private fun ExportPasswordDialog(onDone: (String?) -> Unit) {
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    val problem = when { a.isEmpty() -> null; a.length < 8 -> "Use at least 8 characters"; b.isNotEmpty() && a != b -> "The passwords don't match"; else -> null }
+    androidx.compose.material3.AlertDialog(onDismissRequest = { onDone(null) }, title = { Text("Password for the file") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("You'll need it to import the file. It isn't your master password, and Warden can't recover it.", style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.OutlinedTextField(a, { a = it }, label = { Text("Password") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                androidx.compose.material3.OutlinedTextField(b, { b = it }, label = { Text("Again") }, singleLine = true, isError = problem != null,
+                    supportingText = problem?.let { { Text(it) } },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(enabled = a.length >= 8 && a == b, onClick = { onDone(a) }) { Text("Export") } },
+        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } })
 }
 
 private fun lockLabel(m: Int) = when (m) { 0 -> "Immediately"; -1 -> "When Warden closes"; 1 -> "1 minute"; 60 -> "1 hour"; else -> "$m minutes" }

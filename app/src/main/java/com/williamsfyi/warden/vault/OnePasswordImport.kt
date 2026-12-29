@@ -11,7 +11,9 @@ import java.time.ZoneOffset
 import java.util.zip.ZipInputStream
 
 /** One item read from another password manager's export, ready for [VaultWriter]. */
-data class ImportedItem(val draft: ItemDraft, val folder: String?, val passwordHistory: List<String> = emptyList())
+data class ImportedItem(val draft: ItemDraft, val folder: String?, val passwordHistory: List<String> = emptyList(),
+                        /** Passkeys that come with a login (Credential Exchange). */
+                        val passkeys: List<Cxf.ImportedPasskey> = emptyList())
 
 /** What an export held: the items Warden can bring over, and what it had to leave out. */
 data class ImportPlan(val items: List<ImportedItem>, val skippedDocuments: Int, val skippedTrashed: Int, val format: String) {

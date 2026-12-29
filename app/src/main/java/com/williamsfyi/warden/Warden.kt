@@ -113,7 +113,11 @@ class Warden(private val context: Context) {
         // Warden before accounts: list the one that's signed in.
         if (readAccounts().isEmpty()) session?.let { writeAccounts(listOf(AccountInfo(accountId, it.email, it.serverUrl, true))) }
         _screen.value = screenForSession()
+        refreshExchange()
     }
+
+    /** Keeps Android's list of Warden accounts other apps can import from up to date (Credential Exchange). */
+    private fun refreshExchange() { scope.launch { runCatching { com.williamsfyi.warden.exchange.Exchange.register(context, this@Warden) } } }
 
     private fun readSession() = store.read(SESSION)?.let { runCatching { Session.fromJson(JSONObject(String(it))) }.getOrNull() }
 
@@ -278,6 +282,7 @@ class Warden(private val context: Context) {
                     result.rememberToken ?: session?.takeIf { it.email == p.email && it.serverUrl == p.server }?.rememberToken)
                 saveSession(s)
                 rememberAccount(s)
+                refreshExchange()
                 store.write(SYNC, syncText.toByteArray())
                 p.masterKey.fill(0); pending = null
                 openVault(userKey, sync, System.currentTimeMillis())
@@ -430,6 +435,9 @@ class Warden(private val context: Context) {
             val now = java.time.Instant.now().toString()
             items.forEachIndexed { i, item ->
                 val r = VaultWriter.request(item.draft, null, k.user, null)
+                if (item.passkeys.isNotEmpty()) r.optJSONObject("login")?.put("fido2Credentials", org.json.JSONArray().also { a ->
+                    item.passkeys.forEach { p -> a.put(com.williamsfyi.warden.passkey.WebAuthn.stored(p, k.user, now)) }
+                })
                 if (item.passwordHistory.isNotEmpty()) r.put("passwordHistory", org.json.JSONArray().also { a ->
                     item.passwordHistory.forEach { a.put(JSONObject().put("password", WardenCrypto.encryptString(it, k.user)).put("lastUsedDate", now)) }
                 })
@@ -602,6 +610,23 @@ class Warden(private val context: Context) {
 
     fun markUsed(id: String) {
         prefs.edit().putString(mine("recent"), (listOf(id) + recentIds.filter { it != id }).take(12).joinToString(",")).apply()
+    }
+
+    /** This account's items in the Credential Exchange Format, for another app on the phone (passkeys included). */
+    fun exportCxf(types: Set<String>): String {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val v = vault ?: throw IllegalStateException("Warden is locked")
+        return com.williamsfyi.warden.vault.Cxf.export(v, v.userId, session?.email ?: v.email, { item ->
+            val key = VaultWriter.keyFor(rawCipher(item.id), k) ?: return@export emptyList()
+            try { item.passkeys.mapNotNull { com.williamsfyi.warden.passkey.WebAuthn.decrypt(it, key) } }
+            finally { if (key !== k.user && !k.orgs.values.any { it === key }) key.wipe() }
+        }, types)
+    }
+
+    /** The encrypted export locked to this account (Settings, Export). */
+    fun exportAccountEncrypted(): String {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        return com.williamsfyi.warden.vault.Export.accountEncrypted(rawSync ?: JSONObject(), k.user)
     }
 
     /** Downloads and decrypts an attachment into Warden's private cache; the file is removed when Warden locks. */
@@ -822,6 +847,7 @@ class Warden(private val context: Context) {
         prefs.edit().remove(mine("lastSync")).remove(mine("recent")).apply()
         val others = readAccounts().filter { it.id != accountId }
         writeAccounts(others)
+        refreshExchange()
         if (others.isNotEmpty()) { activate(others.first().id); _screen.value = screenForSession(); return }
         activate("")
         _screen.value = Screen.SignIn(s?.serverUrl ?: "", s?.email ?: "")

@@ -20,9 +20,12 @@ class FillTarget(
     val passwordIds: List<AutofillId>,
     val usernameValue: String?,
     val passwordValue: String?,
+    /** Name, email, phone and address boxes (a form that isn't a sign-in), with the identity value each one takes. */
+    val identityFields: List<Pair<AutofillId, String>> = emptyList(),
 ) {
-    val isEmpty get() = usernameIds.isEmpty() && passwordIds.isEmpty()
-    val allIds get() = usernameIds + passwordIds
+    val isIdentity get() = identityFields.isNotEmpty()
+    val isEmpty get() = usernameIds.isEmpty() && passwordIds.isEmpty() && identityFields.isEmpty()
+    val allIds get() = usernameIds + passwordIds + identityFields.map { it.first }
 
     /** What a new login for this screen is called and which address it's saved under. */
     val label: String get() = webDomain?.removePrefix("www.") ?: packageName
@@ -55,11 +58,13 @@ class FillTarget(
             val users = ArrayList<AutofillId>(); val passwords = ArrayList<AutofillId>()
             var userValue: String? = null; var passwordValue: String? = null
             val candidates = ArrayList<Pair<AutofillId, AssistStructure.ViewNode>>()
+            val identity = ArrayList<Pair<AutofillId, String>>()
 
             fun visit(n: AssistStructure.ViewNode) {
                 n.webDomain?.takeIf { it.isNotBlank() }?.let { if (domain == null) domain = it }
                 val id = n.autofillId
                 if (id != null && n.autofillType == View.AUTOFILL_TYPE_TEXT && n.visibility == View.VISIBLE) {
+                    identityKey(n)?.let { identity.add(id to it) }
                     when (kind(n)) {
                         Kind.PASSWORD -> { passwords.add(id); if (passwordValue == null) passwordValue = n.autofillValue?.takeIf { it.isText }?.textValue?.toString() }
                         Kind.USER -> { users.add(id); if (userValue == null) userValue = n.autofillValue?.takeIf { it.isText }?.textValue?.toString() }
@@ -75,7 +80,77 @@ class FillTarget(
                 val (id, n) = candidates.last()
                 users.add(id); userValue = n.autofillValue?.takeIf { it.isText }?.textValue?.toString()
             }
+            // A form with no password box and real identity boxes (a name or an address, not just an email) is filled from
+            // an identity instead of a login.
+            val identityForm = passwords.isEmpty() && identity.size >= 2 && identity.any { it.second !in LOGINISH }
+            if (identityForm) return FillTarget(pkg, domain, emptyList(), emptyList(), null, null, identity)
             return FillTarget(pkg, domain, users, passwords, userValue?.takeIf { it.isNotBlank() }, passwordValue?.takeIf { it.isNotEmpty() })
+        }
+
+        /** Identity values that a sign-in screen also asks for, so they alone don't make a form an identity form. */
+        private val LOGINISH = setOf("email", "username", "phone")
+
+        /** Android's autofill hints (and androidx's HintConstants) → the identity value they take. */
+        private val HINT_KEYS = mapOf(
+            "name" to "fullName", "personname" to "fullName", "persongivenname" to "firstName", "personfamilyname" to "lastName",
+            "personmiddlename" to "middleName", "personnameprefix" to "title", "emailaddress" to "email", "phone" to "phone",
+            "phonenumber" to "phone", "phonenational" to "phone", "postaladdress" to "street", "postaladdressstreetaddress" to "street",
+            "postaladdressextendedaddress" to "address2", "postaladdresslocality" to "city", "postaladdressregion" to "state",
+            "postaladdresscountry" to "country", "postalcode" to "postalCode", "extendedpostalcode" to "postalCode",
+        )
+
+        /** HTML autocomplete tokens → the identity value they take. */
+        private val AUTOCOMPLETE_KEYS = mapOf(
+            "name" to "fullName", "given-name" to "firstName", "family-name" to "lastName", "additional-name" to "middleName",
+            "honorific-prefix" to "title", "email" to "email", "tel" to "phone", "tel-national" to "phone", "street-address" to "street",
+            "address-line1" to "address1", "address-line2" to "address2", "address-line3" to "address3", "address-level2" to "city",
+            "address-level1" to "state", "postal-code" to "postalCode", "country" to "country", "country-name" to "country",
+            "organization" to "company", "username" to "username",
+        )
+
+        /** Words in a box's id, name or hint → the identity value (checked in this order). */
+        private val WORD_KEYS = listOf(
+            listOf("firstname", "first_name", "first-name", "fname", "givenname", "given_name", "forename") to "firstName",
+            listOf("lastname", "last_name", "last-name", "lname", "surname", "familyname", "family_name") to "lastName",
+            listOf("middlename", "middle_name") to "middleName",
+            listOf("fullname", "full_name", "yourname") to "fullName",
+            listOf("address2", "address_2", "addressline2", "address_line_2", "apartment", "suite") to "address2",
+            listOf("address1", "address_1", "addressline1", "address_line_1", "street") to "address1",
+            listOf("city", "town", "locality", "suburb") to "city",
+            listOf("state", "province", "region", "county") to "state",
+            listOf("zip", "postcode", "postal") to "postalCode",
+            listOf("country") to "country",
+            listOf("company", "organization", "organisation", "business") to "company",
+            listOf("phone", "mobile", "telephone", "cell") to "phone",
+            listOf("email", "e-mail") to "email",
+            listOf("address") to "street",
+        )
+
+        /** Which identity value a box takes, or null. */
+        internal fun identityKey(n: AssistStructure.ViewNode): String? {
+            val hints = n.autofillHints?.map { it.lowercase().replace("_", "") }.orEmpty()
+            hints.firstNotNullOfOrNull { HINT_KEYS[it] }?.let { return it }
+            if (hints.any { it.contains("password") || it.contains("creditcard") || it.contains("otp") }) return null
+            val html = n.htmlInfo
+            fun attr(name: String) = html?.attributes?.firstOrNull { it.first == name }?.second?.lowercase()
+            attr("autocomplete")?.split(' ')?.firstNotNullOfOrNull { AUTOCOMPLETE_KEYS[it] }?.let { return it }
+            if (attr("type") in setOf("password", "hidden", "submit", "button", "checkbox", "radio", "search")) return null
+            val cls = n.inputType and InputType.TYPE_MASK_CLASS
+            val variation = n.inputType and InputType.TYPE_MASK_VARIATION
+            if (cls == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) return null
+            if (cls == InputType.TYPE_CLASS_PHONE) return "phone"
+            if (cls == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS) return "street"
+            if (cls == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_PERSON_NAME) return "fullName"
+            val words = listOfNotNull(n.idEntry, n.hint, attr("name"), attr("id"), attr("placeholder")).joinToString(" ").lowercase()
+            if (words.isBlank() || IGNORE.any { it in words && it != "zip" && it != "postal" }) return null
+            return WORD_KEYS.firstOrNull { (ws, _) -> ws.any { it in words } }?.second
+        }
+
+        /** What an identity puts in a box that takes [key]. */
+        fun identityValue(byKey: Map<String, String>, key: String): String? = when (key) {
+            "fullName" -> listOfNotNull(byKey["firstName"], byKey["middleName"], byKey["lastName"]).joinToString(" ").ifBlank { null }
+            "street" -> listOfNotNull(byKey["address1"], byKey["address2"], byKey["address3"]).joinToString(", ").ifBlank { null }
+            else -> byKey[key]
         }
 
         private enum class Kind { USER, PASSWORD, TEXT, NONE }

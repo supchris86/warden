@@ -44,7 +44,13 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Attachments**: open an item's files (decrypted on the phone and removed when Warden locks), add new ones (up to
   100 MB, encrypted on the phone with a key of their own before upload) and delete them.
 - **Import from 1Password, LastPass and Keeper** (Settings, Your data): 1Password's 1PUX or CSV, LastPass's CSV, Keeper's JSON or CSV. Logins (with verification codes, extra websites and password history), cards, identities, SSH keys and secure notes keep their shape; other kinds (Wi-Fi, bank accounts, licences…) become secure notes with their fields. 1Password vaults, LastPass groups and Keeper folders become folders. Everything is encrypted on the phone and saved in one go; documents (files) and trashed items are left out.
-- **Export**: an unencrypted JSON file in the format Bitwarden and Vaultwarden import (asks for your master password first).
+- **Move to or from another app on the phone** (Android 14+): Credential Exchange lets Warden send passwords, passkeys,
+  2-step keys, cards, addresses and notes straight to another password manager, or bring them in from one, with no
+  file in between. Warden shows what will be shared and asks you to unlock and confirm first.
+- **Export** (asks for your master password first), in the formats Bitwarden and Vaultwarden import:
+  - **Encrypted (this account)**: items stay encrypted with your account key; only this account can import it.
+  - **Password protected**: encrypted with a password you choose (PBKDF2, 600,000 rounds); any account can import it.
+  - **JSON** or **CSV** without encryption. CSV holds logins and notes only, as Bitwarden's does.
 
 **Tools**
 - **Generator**:
@@ -59,6 +65,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Password health**: weak, reused and exposed passwords.
   - Exposed passwords are checked with Have I Been Pwned. Only the first 5 characters of a SHA-1 hash leave the phone.
 - **Fingerprint phrase**: the five-word phrase to compare with the web vault's.
+- **Quick Settings tiles**: open the vault, copy a new password, lock Warden, and fill the app on screen.
 
 **Accounts**
 - **Several accounts**, on one server or different ones: add one from Settings or the lock screen, and switch between
@@ -129,6 +136,13 @@ On the phone:
 - While it's locked, it offers **Unlock Warden**. **Search Warden** lets you pick any login.
 - When you pick a login with a 2-step key, its code is copied.
 - After you sign in somewhere new, Warden offers to save the login.
+- **Identities** fill address, name, email and phone forms (shipping, sign-up, checkout) in apps and browsers.
+
+**Fallback autofill** (for apps that ignore Android's autofill)
+- Turn it on in Settings, Autofill. It uses an Android accessibility service, and only when you ask: from the
+  accessibility button or the Fill tile, never by itself.
+- It reads the screen once to find the username and password boxes and the app or site, lets you pick a login, then
+  types it in. It sends nothing anywhere and keeps nothing it read.
 
 **Passkeys** (Android 14+)
 - **Making one**: Warden asks whether to save it in a new login or an existing one.
@@ -190,6 +204,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.9.0 | Credential Exchange with other password managers; encrypted, password-protected and CSV exports; identity autofill; fallback autofill; Quick Settings tiles |
 | 0.8.0 | Several accounts; add and delete attachments; file Sends; email aliases in the username generator |
 | 0.7.0 | Sign-in approvals: approve "Log in with device" from a notification, the app or your watch |
 | 0.6.0 | Import from 1Password, LastPass and Keeper |

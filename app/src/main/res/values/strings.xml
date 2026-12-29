@@ -3,4 +3,12 @@
     <string name="app_name">Warden</string>
     <string name="passkeys_subtitle">Passkeys in your Vaultwarden vault</string>
     <string name="autofill_label">Warden</string>
+    <string name="accessibility_label">Warden autofill (fallback)</string>
+    <string name="accessibility_description">Fills in your Warden logins in apps that don\'t support Android\'s autofill. Warden reads the screen of the app in front only when you tap Fill with Warden (in Quick Settings) or the accessibility button, to find its sign-in boxes, and types your username and password into them. Nothing it reads is stored or sent anywhere.</string>
+    <string name="accessibility_summary">Fill in apps that don\'t support autofill</string>
+    <string name="tile_vault">Warden</string>
+    <string name="tile_generate">New password</string>
+    <string name="tile_lock">Lock Warden</string>
+    <string name="tile_fill">Fill with Warden</string>
+    <string name="export_activity_label">Warden</string>
 </resources>

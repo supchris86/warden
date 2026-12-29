@@ -52,14 +52,19 @@ class WardenAutofillService : AutofillService() {
         val maxInline = if (Build.VERSION.SDK_INT >= 30) inline?.maxSuggestionCount ?: 0 else 0
         fun inlineFor(i: Int, title: String, sub: String) =
             if (Build.VERSION.SDK_INT >= 30 && inline != null && i < maxInline) Inline.presentation(this, inline, i, title, sub) else null
-        if (vault != null) {
+        if (vault != null && target.isIdentity) {
+            vault.items.filter { it.type == ItemType.IDENTITY && !it.deleted && !it.reprompt }.take(6).forEach { item ->
+                identityDataset(target, item, presentation(this, item.name, identitySubtitle(item)), inlineFor(count, item.name, identitySubtitle(item)))
+                    ?.let { response.addDataset(it); count++ }
+            }
+        } else if (vault != null) {
             target.matches(vault.items).filter { !it.reprompt }.take(6).forEach { item ->
                 dataset(this, target, item, presentation(this, item.name, item.login?.username ?: ""),
                     inlineFor(count, item.name, item.login?.username ?: ""))?.let { response.addDataset(it); count++ }
             }
         }
         // Always offer the vault: unlock it, or search it when nothing matched.
-        val label = if (vault == null) "Unlock Warden" else if (count == 0) "Search Warden" else "Other login…"
+        val label = if (vault == null) "Unlock Warden" else if (count == 0) "Search Warden" else if (target.isIdentity) "Other identity…" else "Other login…"
         val intent = AutofillActivity.fillIntent(this, target)
         val sender = PendingIntent.getActivity(this, requestCode(target), intent,
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
@@ -118,6 +123,18 @@ class WardenAutofillService : AutofillService() {
             login.password?.takeIf { it.isNotEmpty() }?.let { p -> t.passwordIds.forEach { b.setValue(it, AutofillValue.forText(p)); any = true } }
             return if (any) b.build() else null
         }
+
+        /** A dataset that fills an identity's name, email, phone and address into the form's boxes. */
+        fun identityDataset(t: FillTarget, item: VaultItem, view: RemoteViews, inline: Any? = null): Dataset? {
+            val byKey = item.identity?.byKey ?: return null
+            val b = Dataset.Builder(view)
+            if (inline != null && Build.VERSION.SDK_INT >= 30) Inline.attach(b, inline)
+            var any = false
+            t.identityFields.forEach { (id, key) -> FillTarget.identityValue(byKey, key)?.let { b.setValue(id, AutofillValue.forText(it)); any = true } }
+            return if (any) b.build() else null
+        }
+
+        fun identitySubtitle(item: VaultItem): String = item.identity?.byKey?.let { k -> listOfNotNull(k["email"], k["city"]).joinToString(" · ") }.orEmpty()
 
         /** Saves a new login, or updates the password of the matching login with the same username. */
         suspend fun saveLogin(context: Context, t: FillTarget, username: String?, password: String) {

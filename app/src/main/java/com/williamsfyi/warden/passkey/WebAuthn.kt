@@ -56,6 +56,16 @@ object WebAuthn {
         )
     }.getOrNull()
 
+    /** A passkey brought in from another app (Credential Exchange), encrypted the way [create] stores one. */
+    fun stored(p: com.williamsfyi.warden.vault.Cxf.ImportedPasskey, key: SymmetricKey, now: String): JSONObject {
+        fun e(s: String?): Any = s?.let { WardenCrypto.encryptString(it, key) } ?: JSONObject.NULL
+        return JSONObject()
+            .put("credentialId", e(idToString(p.credentialId))).put("keyType", e("public-key")).put("keyAlgorithm", e("ECDSA"))
+            .put("keyCurve", e("P-256")).put("keyValue", e(p.key)).put("rpId", e(p.rpId)).put("rpName", e(p.rpId))
+            .put("userHandle", e(p.userHandle?.let(::b64u))).put("userName", e(p.userName)).put("userDisplayName", e(p.userDisplayName))
+            .put("counter", e("0")).put("discoverable", e("true")).put("creationDate", now)
+    }
+
     // ----- registration -----
 
     class Created(val stored: JSONObject, val responseJson: String)
