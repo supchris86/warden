@@ -6,6 +6,7 @@ package com.williamsfyi.warden.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +26,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -50,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -133,7 +137,8 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
         Spacer(Modifier.height(32.dp))
         WardenMark()
         Text("Warden", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 16.dp))
-        Text("Sign in to your Vaultwarden server", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (s.cancelTo != null) "Add another account" else "Sign in to your Vaultwarden server", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (s.cancelTo != null) BackHandler { warden.cancelAddAccount() }
         Spacer(Modifier.height(28.dp))
         OutlinedTextField(server, { server = it }, label = { Text("Server address") }, placeholder = { Text("https://vault.example.com") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
@@ -147,6 +152,7 @@ private fun SignInScreen(warden: Warden, s: Screen.SignIn) {
         Spacer(Modifier.height(20.dp))
         BusyButton("Sign in", s.busy, go)
         ErrorText(s.error)
+        if (s.cancelTo != null) TextButton(onClick = { warden.cancelAddAccount() }, enabled = !s.busy) { Text("Cancel") }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
         if (advanced) {
@@ -232,11 +238,14 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
     val go = { warden.unlock(password); Unit }
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? androidx.fragment.app.FragmentActivity
-    var bio by remember { mutableStateOf(warden.biometricEnabled) }
-    var usePin by remember { mutableStateOf(warden.pinEnabled) }
-    var pinCode by remember { mutableStateOf("") }
+    // Keyed by the account: switching accounts starts this screen over with that account's unlock methods.
+    var bio by remember(s.email, s.server) { mutableStateOf(warden.biometricEnabled) }
+    var usePin by remember(s.email, s.server) { mutableStateOf(warden.pinEnabled) }
+    var pinCode by remember(s.email, s.server) { mutableStateOf("") }
+    var switching by remember { mutableStateOf(false) }
+    val many = warden.accounts().size > 1
     // Ask for a fingerprint or face straight away when biometric unlock is on.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(s.email, s.server) {
         if (bio && activity != null && s.error == null) bio = BiometricPrompts.unlock(activity, warden)
     }
     AuthFrame {
@@ -269,10 +278,55 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
         }
         ErrorText(s.error)
         Spacer(Modifier.height(24.dp))
-        TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { if (many) switching = true else warden.addAccount() }) { Text(if (many) "Switch account" else "Add account") }
+            TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") }
+        }
     }
-    if (confirmSignOut) ConfirmDialog("Sign out of Warden?", "Your vault stays on your server. Warden removes its copy from this phone.", "Sign out",
+    if (switching) AccountsDialog(warden, onDismiss = { switching = false })
+    if (confirmSignOut) ConfirmDialog("Sign out of ${s.email}?", "Your vault stays on your server. Warden removes this account's copy from this phone." +
+        (if (many) " Your other accounts stay." else ""), "Sign out",
         onConfirm = { confirmSignOut = false; warden.signOut() }, onDismiss = { confirmSignOut = false })
+}
+
+/** The accounts on this phone: tap one to open it (locked), or add another. */
+@Composable
+fun AccountsDialog(warden: Warden, onDismiss: () -> Unit) {
+    val list = remember { warden.accounts() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Accounts") },
+        text = {
+            Column {
+                list.forEach { a ->
+                    androidx.compose.material3.ListItem(
+                        modifier = Modifier.clickable { onDismiss(); warden.switchAccount(a.id) },
+                        leadingContent = { AccountBadge(a.email) },
+                        headlineContent = { Text(a.email) },
+                        supportingContent = { Text(a.server.removePrefix("https://") + if (a.active) " · open" else "") },
+                        trailingContent = { if (a.active) Icon(Icons.Rounded.Check, "Open") },
+                        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                    )
+                }
+                androidx.compose.material3.ListItem(
+                    modifier = Modifier.clickable { onDismiss(); warden.addAccount() },
+                    leadingContent = { Icon(Icons.Rounded.PersonAdd, null) },
+                    headlineContent = { Text("Add account") },
+                    supportingContent = { Text("Another Vaultwarden account, on this server or another") },
+                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** A round badge with the account's first letter. */
+@Composable
+fun AccountBadge(email: String) {
+    Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        Text(email.firstOrNull()?.uppercase() ?: "?", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable

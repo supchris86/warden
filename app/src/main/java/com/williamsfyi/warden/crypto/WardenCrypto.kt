@@ -196,6 +196,12 @@ object WardenCrypto {
     }
 
     /** A file's bytes: one byte of type (2), the 16-byte IV, the 32-byte MAC, then the data (an "EncArrayBuffer"). */
+    /** Encrypts a file the way Bitwarden stores attachments and file Sends: type byte 2, IV, MAC, then the data. */
+    fun encryptFile(plain: ByteArray, key: SymmetricKey): ByteArray {
+        val e = encrypt(plain, key)
+        return byteArrayOf(2) + e.iv!! + e.mac!! + e.data
+    }
+
     fun decryptFile(b: ByteArray, key: SymmetricKey): ByteArray {
         if (b.size < 49 || b[0].toInt() != 2) throw CryptoException("Unsupported file encryption")
         return decrypt(EncString(2, b.copyOfRange(1, 17), b.copyOfRange(49, b.size), b.copyOfRange(17, 49)), key)

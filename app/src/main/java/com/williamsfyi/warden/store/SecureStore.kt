@@ -22,8 +22,12 @@ import javax.crypto.spec.GCMParameterSpec
  * encrypted copy of the vault. The vault copy stays encrypted with the account's keys as well; sealing it again
  * here hides even its shape (names of folders, how many items) from anything else on the phone.
  */
-class SecureStore(context: Context) {
+class SecureStore(context: Context, private val prefix: String = "") {
     private val dir = File(context.noBackupFilesDir, "warden").apply { mkdirs() }
+
+    /** Another account's files on this phone (see [ACCOUNT_PREFIX]). */
+    fun forAccount(prefix: String) = SecureStore(dirContext, prefix)
+    private val dirContext = context
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -38,13 +42,14 @@ class SecureStore(context: Context) {
     fun write(name: String, data: ByteArray) {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val sealed = c.iv + c.doFinal(data)
-        val tmp = File(dir, "$name.tmp")
+        val file = prefix + name
+        val tmp = File(dir, "$file.tmp")
         tmp.writeBytes(sealed)
-        if (!tmp.renameTo(File(dir, name))) { File(dir, name).delete(); tmp.renameTo(File(dir, name)) }
+        if (!tmp.renameTo(File(dir, file))) { File(dir, file).delete(); tmp.renameTo(File(dir, file)) }
     }
 
     fun read(name: String): ByteArray? {
-        val f = File(dir, name)
+        val f = File(dir, prefix + name)
         if (!f.exists()) return null
         return try {
             val b = f.readBytes()
@@ -53,10 +58,21 @@ class SecureStore(context: Context) {
         } catch (e: Exception) { null }
     }
 
-    fun delete(name: String) { File(dir, name).delete() }
-    fun clear() { dir.listFiles()?.forEach { it.delete() } }
+    fun delete(name: String) { File(dir, prefix + name).delete() }
 
-    companion object { private const val ALIAS = "warden-store" }
+    /** Removes this account's files (the first account's are the ones without an account prefix). */
+    fun clear() {
+        dir.listFiles()?.forEach { f ->
+            val mine = if (prefix.isEmpty()) !f.name.startsWith(ACCOUNT_PREFIX) else f.name.startsWith(prefix)
+            if (mine) f.delete()
+        }
+    }
+
+    companion object {
+        private const val ALIAS = "warden-store"
+        /** Files of accounts added after the first start with this, then the account's id: "acct-1a2b3c4d-session". */
+        const val ACCOUNT_PREFIX = "acct-"
+    }
 }
 
 /** The signed-in account, kept between launches (never the master password or the decrypted keys). */

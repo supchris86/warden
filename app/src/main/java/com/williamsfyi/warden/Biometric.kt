@@ -23,8 +23,10 @@ import javax.crypto.spec.GCMParameterSpec
  * face invalidates that key, so Warden then asks for the master password again.
  */
 object Biometric {
-    private const val ALIAS = "warden-biometric"
-    private fun file(context: Context) = File(File(context.noBackupFilesDir, "warden").apply { mkdirs() }, "biometric")
+    /** Which account's key and file (each account on the phone has its own; "" is the first account). */
+    @Volatile var slot: String = ""
+    private val ALIAS get() = "warden-biometric$slot"
+    private fun file(context: Context) = File(File(context.noBackupFilesDir, "warden").apply { mkdirs() }, "${slot}biometric")
 
     fun available(context: Context): Boolean =
         BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS

@@ -41,21 +41,29 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Trash**: restore items, or delete them for good.
 - **Folders**: create, rename and delete them.
 - **QR codes**: scan one to add an authenticator key.
-- **Attachments**: open an item's files; they're decrypted on the phone and removed when Warden locks.
+- **Attachments**: open an item's files (decrypted on the phone and removed when Warden locks), add new ones (up to
+  100 MB, encrypted on the phone with a key of their own before upload) and delete them.
 - **Import from 1Password, LastPass and Keeper** (Settings, Your data): 1Password's 1PUX or CSV, LastPass's CSV, Keeper's JSON or CSV. Logins (with verification codes, extra websites and password history), cards, identities, SSH keys and secure notes keep their shape; other kinds (Wi-Fi, bank accounts, licences…) become secure notes with their fields. 1Password vaults, LastPass groups and Keeper folders become folders. Everything is encrypted on the phone and saved in one go; documents (files) and trashed items are left out.
 - **Export**: an unencrypted JSON file in the format Bitwarden and Vaultwarden import (asks for your master password first).
 
 **Tools**
 - **Generator**:
   - Passwords and passphrases. Passphrases use the EFF large wordlist.
-  - Usernames: a random word, plus addressing (you+site@...), or a catch-all domain.
+  - Usernames: a random word, plus addressing (you+site@...), a catch-all domain, or an **email alias** from
+    SimpleLogin, addy.io, Firefox Relay, DuckDuckGo, Fastmail or Forward Email (your own SimpleLogin or addy.io server
+    works too). The service's API key goes only to that service and is kept sealed on the phone.
   - A history of what it made, sealed on the phone.
-- **Send**: share text by link.
+- **Send**: share text or a file (up to 100 MB) by link.
   - It's encrypted on the phone, and the key is only in the link.
   - It deletes itself after a set time or number of views, and can have a password.
 - **Password health**: weak, reused and exposed passwords.
   - Exposed passwords are checked with Have I Been Pwned. Only the first 5 characters of a SHA-1 hash leave the phone.
 - **Fingerprint phrase**: the five-word phrase to compare with the web vault's.
+
+**Accounts**
+- **Several accounts**, on one server or different ones: add one from Settings or the lock screen, and switch between
+  them. Each has its own sealed vault copy, PIN, biometric key and settings; only the open one is unlocked.
+  Signing out removes just that account. Autofill, passkeys and sign-in approvals use the account that's open.
 
 **Security**
 - **Unlocking**: biometric unlock (Android Keystore), a PIN (Argon2id; five wrong tries removes it), and auto-lock after a time you choose.
@@ -182,6 +190,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.8.0 | Several accounts; add and delete attachments; file Sends; email aliases in the username generator |
 | 0.7.0 | Sign-in approvals: approve "Log in with device" from a notification, the app or your watch |
 | 0.6.0 | Import from 1Password, LastPass and Keeper |
 | 0.5.0 | PIN unlock, attachments, keyboard autofill suggestions, vault export; screenshot-checked polish (cyan chips, matching buttons, list cards, item icons) |

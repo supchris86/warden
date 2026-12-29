@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Screenshot
@@ -452,8 +454,13 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
             item.notes?.takeIf { it.isNotBlank() }?.let { n ->
                 item { Section(title = "Notes") { FieldRow(null, n, onCopy = { copy("Notes", n, item.type == ItemType.NOTE && item.reprompt) }) } }
             }
-            if (item.attachmentList.isNotEmpty()) item {
+            if (item.attachmentList.isNotEmpty() || (item.canEdit && !item.deleted && item.problems == 0)) item {
                 var opening by remember { mutableStateOf<String?>(null) }
+                var uploading by remember { mutableStateOf(false) }
+                var removing by remember { mutableStateOf<com.williamsfyi.warden.vault.Attachment?>(null) }
+                val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) { uploading = true; act { try { val f = readPicked(context, uri, warden.maxFileBytes); warden.addAttachment(item.id, f.name, f.bytes); toast("${f.name} attached") } finally { uploading = false } } }
+                }
                 Section(title = "Attachments") {
                     item.attachmentList.forEach { att ->
                         FieldRow(att.sizeName ?: "", att.fileName, extra = {
@@ -471,8 +478,19 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                                     } finally { opening = null }
                                 }
                             }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open") }
+                            if (item.canEdit && !item.deleted) IconButton(onClick = { removing = att }) { Icon(Icons.Rounded.Delete, "Delete attachment") }
                         })
                     }
+                    if (item.canEdit && !item.deleted && item.problems == 0) TextButton(enabled = !uploading, onClick = {
+                        if (item.reprompt && !unlocked) askPassword = true else pick.launch(arrayOf("*/*"))
+                    }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        if (uploading) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.size(8.dp)); Text("Encrypting and uploading…") }
+                        else { Icon(Icons.Rounded.AttachFile, null); Spacer(Modifier.size(8.dp)); Text("Add attachment") }
+                    }
+                }
+                removing?.let { att ->
+                    ConfirmDialog("Delete ${att.fileName}?", "It's removed from this item on your server. This can't be undone.", "Delete",
+                        onConfirm = { removing = null; act { warden.deleteAttachment(item.id, att.id); toast("Attachment deleted") } }, onDismiss = { removing = null })
                 }
             }
             if (item.passwordHistory.isNotEmpty()) item {
@@ -614,6 +632,12 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
             Section(title = "Account") {
                 FieldRow("Signed in as", account?.first ?: "")
                 FieldRow("Server", account?.second ?: "")
+                val others = remember { warden.accounts().filter { !it.active } }
+                others.forEach { a ->
+                    ListItem(modifier = Modifier.clickable { warden.switchAccount(a.id) }, leadingContent = { AccountBadge(a.email) },
+                        headlineContent = { Text(a.email) }, supportingContent = { Text("Switch to this account · ${a.server.removePrefix("https://")}") })
+                }
+                SettingRow("Add account", "Another Vaultwarden account, on this server or another", Icons.Rounded.PersonAdd) { warden.addAccount() }
                 SettingRow("Sync now", if (s.syncing) "Syncing…" else if (s.lastSync > 0) "Last synced ${DateUtils.getRelativeTimeSpanString(s.lastSync)}" else "Not synced yet", Icons.Rounded.Sync) { warden.sync() }
             }
             Section(title = "Security") {
@@ -685,7 +709,8 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
     if (exportConfirm) RepromptDialog(warden, onDone = { ok -> exportConfirm = false; if (ok) exportReady = true })
     if (exportReady) ConfirmDialog("Export unencrypted?", "The file will hold every password in plain text. Store it somewhere safe and delete it when you're done.", "Export",
         onConfirm = { exportReady = false; saveExport.launch("warden-export-${java.time.LocalDate.now()}.json") }, onDismiss = { exportReady = false })
-    if (confirmSignOut) ConfirmDialog("Sign out of Warden?", "Your vault stays on your server. Warden removes its copy from this phone.", "Sign out",
+    if (confirmSignOut) ConfirmDialog("Sign out of ${account?.first ?: "Warden"}?", "Your vault stays on your server. Warden removes this account's copy from this phone." +
+        (if (warden.accounts().size > 1) " Your other accounts stay." else ""), "Sign out",
         onConfirm = { confirmSignOut = false; warden.signOut() }, onDismiss = { confirmSignOut = false })
 }
 

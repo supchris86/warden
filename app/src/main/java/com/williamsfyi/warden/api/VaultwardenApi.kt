@@ -170,6 +170,36 @@ class VaultwardenApi(
     fun attachmentInfo(token: String, cipherId: String, attachmentId: String): JSONObject =
         VaultReader.parse(text(call(authed("/api/ciphers/$cipherId/attachment/$attachmentId", token).get()), "Couldn't find the attachment"))
 
+    /**
+     * Starts adding an attachment (Bitwarden's v2 flow, which Vaultwarden supports): the server answers with where to
+     * upload the encrypted file ({ attachmentId, url, fileUploadType, cipherResponse }).
+     */
+    fun attachmentV2(token: String, cipherId: String, body: JSONObject): JSONObject =
+        VaultReader.parse(text(call(authed("/api/ciphers/$cipherId/attachment/v2", token).post(body.toString().toRequestBody(JSON))), "Couldn't add the attachment"))
+
+    /** Starts a file Send ({ url, fileUploadType, sendResponse }). */
+    fun sendFileV2(token: String, body: JSONObject): JSONObject =
+        VaultReader.parse(text(call(authed("/api/sends/file/v2", token).post(body.toString().toRequestBody(JSON))), "Couldn't make the Send"))
+
+    /**
+     * Uploads an encrypted file to the address a v2 answer gave (relative to /api, like "/ciphers/…/attachment/…").
+     * Only direct uploads to the server are supported (Vaultwarden's kind; Bitwarden's cloud uses Azure instead).
+     */
+    fun uploadFile(token: String, answer: JSONObject, encryptedName: String, bytes: ByteArray, what: String) {
+        if (answer.optInt("fileUploadType", 0) != 0) throw ApiException("$what: this server stores files somewhere Warden can't upload to")
+        val url = answer.optString("url").ifEmpty { throw ApiException("$what: the server didn't say where to upload") }
+        val path = if (url.startsWith("http")) url.removePrefix(base) else "/api" + (if (url.startsWith("/")) url else "/$url")
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("data", encryptedName, bytes.toRequestBody("application/octet-stream".toMediaType())).build()
+        text(call(authed(path, token).post(body)), what)
+    }
+
+    fun deleteAttachment(token: String, cipherId: String, attachmentId: String) {
+        text(call(authed("/api/ciphers/$cipherId/attachment/$attachmentId", token).delete()), "Couldn't delete the attachment")
+    }
+
+    fun getCipher(token: String, id: String): String = text(call(authed("/api/ciphers/$id", token).get()), "Couldn't load the item")
+
     /** The attachment file, still encrypted. */
     fun download(url: String, token: String): ByteArray {
         val full = if (url.startsWith("http")) url else base + (if (url.startsWith("/")) url else "/$url")

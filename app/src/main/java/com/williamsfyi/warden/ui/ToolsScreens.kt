@@ -76,7 +76,7 @@ private fun ToolScaffold(title: String, onBack: () -> Unit, fab: @Composable () 
 
 // ----- Send -----
 
-/** Text Sends: share a note by link; it deletes itself after a few days or a number of views. */
+/** Sends: share a note or a file by link; it deletes itself after a few days or a number of views. */
 @Composable
 fun SendsScreen(warden: Warden, vault: Vault, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -92,7 +92,7 @@ fun SendsScreen(warden: Warden, vault: Vault, onBack: () -> Unit) {
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 96.dp)) {
             item {
-                Text("Share a note with anyone, even without Bitwarden or Warden. It's encrypted on this phone; the key is in the link, so the server can't read it.",
+                Text("Share a note or a file with anyone, even without Bitwarden or Warden. It's encrypted on this phone; the key is in the link, so the server can't read it.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             }
             if (vault.sends.isEmpty()) item { Text("No Sends yet.", modifier = Modifier.padding(16.dp)) }
@@ -136,6 +136,10 @@ fun SendsScreen(warden: Warden, vault: Vault, onBack: () -> Unit) {
 @Composable
 private fun NewSendScreen(warden: Warden, onDone: (String?) -> Unit) {
     var name by remember { mutableStateOf("") }
+    var isFile by remember { mutableStateOf(false) }
+    var file by remember { mutableStateOf<PickedFile?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var text by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(7f) }
@@ -146,23 +150,42 @@ private fun NewSendScreen(warden: Warden, onDone: (String?) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { reading = true; error = null; scope.launch {
+            try { file = readPicked(context, uri, warden.maxFileBytes) } catch (e: Exception) { error = e.message } finally { reading = false }
+        } }
+    }
     ToolScaffold("New Send", onBack = { onDone(null) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(text, { text = it }, label = { Text("Text to share") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.FilterChip(!isFile, { isFile = false }, label = { Text("Text") })
+                androidx.compose.material3.FilterChip(isFile, { isFile = true }, label = { Text("File") })
+            }
+            OutlinedTextField(name, { name = it }, label = { Text(if (isFile) "Name (optional)" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (isFile) {
+                androidx.compose.material3.OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = !reading, modifier = Modifier.fillMaxWidth()) {
+                    Text(when { reading -> "Reading…"; file != null -> "${file!!.name} · ${file!!.sizeLabel}"; else -> "Choose a file" }, maxLines = 1)
+                }
+                Text("The person you share it with downloads it from your Vaultwarden's web vault. Up to ${sizeName(warden.maxFileBytes)}.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else OutlinedTextField(text, { text = it }, label = { Text("Text to share") }, minLines = 4, modifier = Modifier.fillMaxWidth())
             Text("Deletes after ${days.toInt()} day${if (days.toInt() == 1) "" else "s"}")
             Slider(days, { days = it }, valueRange = 1f..30f, steps = 28)
             ToggleRow("Limit views", limit) { limit = it }
             if (limit) { Text("Up to ${views.toInt()} view${if (views.toInt() == 1) "" else "s"}"); Slider(views, { views = it }, valueRange = 1f..20f, steps = 18) }
-            ToggleRow("Hide the text until it's revealed", hidden) { hidden = it }
+            if (!isFile) ToggleRow("Hide the text until it's revealed", hidden) { hidden = it }
             OutlinedTextField(password, { password = it }, label = { Text("Password (optional)") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(notes, { notes = it }, label = { Text("Private notes (only you see these)") }, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(enabled = !busy && text.isNotBlank(), onClick = {
+            Button(enabled = !busy && (if (isFile) file != null else text.isNotBlank()), onClick = {
                 busy = true; error = null
                 scope.launch {
-                    try { onDone(warden.createSend(name, text, notes, days.toInt(), if (limit) views.toInt() else null, hidden, password)) }
+                    try {
+                        val max = if (limit) views.toInt() else null
+                        onDone(if (isFile) file!!.let { f -> warden.createFileSend(name, f.name, f.bytes, notes, days.toInt(), max, password) }
+                            else warden.createSend(name, text, notes, days.toInt(), max, hidden, password))
+                    }
                     catch (e: Exception) { error = e.message; busy = false }
                 }
             }, modifier = Modifier.fillMaxWidth()) { if (busy) CircularProgressIndicator(Modifier.padding(2.dp)) else Text("Create and share") }

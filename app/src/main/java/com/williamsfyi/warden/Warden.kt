@@ -34,19 +34,33 @@ import java.util.UUID
 /** What the app shows. */
 sealed class Screen {
     data object Loading : Screen()
-    data class SignIn(val server: String, val email: String, val busy: Boolean = false, val error: String? = null) : Screen()
+    /** [cancelTo]: adding another account; Cancel goes back to this account's id. */
+    data class SignIn(val server: String, val email: String, val busy: Boolean = false, val error: String? = null, val cancelTo: String? = null) : Screen()
     data class TwoFactor(val providers: List<Int>, val emailHint: String?, val busy: Boolean = false, val error: String? = null, val codeSent: Boolean = false) : Screen()
     data class Locked(val email: String, val server: String, val busy: Boolean = false, val error: String? = null) : Screen()
     data class Unlocked(val vault: Vault, val syncing: Boolean = false, val lastSync: Long = 0, val notice: String? = null) : Screen()
 }
+
+/** An account on this phone (Warden keeps several and opens one at a time). */
+data class AccountInfo(val id: String, val email: String, val server: String, val active: Boolean)
 
 /**
  * Warden's one source of truth: the session, the keys while unlocked, and the screen. The decrypted keys live only
  * in memory and are wiped when the vault locks (by hand, after the auto-lock time, or when signing out).
  */
 class Warden(private val context: Context) {
-    private val store = SecureStore(context)
     private val prefs = context.getSharedPreferences("warden", Context.MODE_PRIVATE)
+    private val baseStore = SecureStore(context)
+
+    // ----- accounts -----
+    // Each account has its own sealed files (session, vault copy, PIN, generator history…) and biometric key. The first
+    // account's files have no prefix (as before accounts existed); later ones start with "acct-<id>-".
+
+    private var accountId: String = prefs.getString("activeAccount", "") ?: ""
+    private fun prefixOf(id: String) = if (id.isEmpty()) "" else "${SecureStore.ACCOUNT_PREFIX}$id-"
+    private var store = baseStore.forAccount(prefixOf(accountId))
+    /** A setting that belongs to the open account. */
+    private fun mine(name: String) = prefixOf(accountId) + name
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val main = Handler(Looper.getMainLooper())
 
@@ -94,10 +108,75 @@ class Warden(private val context: Context) {
 
     init {
         applyServerIp()
-        session = store.read(SESSION)?.let { runCatching { Session.fromJson(JSONObject(String(it))) }.getOrNull() }
-        _screen.value = session?.let { s ->
-            if (s.protectedUserKey != null) Screen.Locked(s.email, s.serverUrl) else Screen.SignIn(s.serverUrl, s.email)
-        } ?: Screen.SignIn(prefs.getString("lastServer", "") ?: "", prefs.getString("lastEmail", "") ?: "")
+        Biometric.slot = prefixOf(accountId)
+        session = readSession()
+        // Warden before accounts: list the one that's signed in.
+        if (readAccounts().isEmpty()) session?.let { writeAccounts(listOf(AccountInfo(accountId, it.email, it.serverUrl, true))) }
+        _screen.value = screenForSession()
+    }
+
+    private fun readSession() = store.read(SESSION)?.let { runCatching { Session.fromJson(JSONObject(String(it))) }.getOrNull() }
+
+    private fun screenForSession(cancelTo: String? = null): Screen = session?.let { s ->
+        if (s.protectedUserKey != null) Screen.Locked(s.email, s.serverUrl) else Screen.SignIn(s.serverUrl, s.email)
+    } ?: Screen.SignIn(if (cancelTo != null) "" else prefs.getString("lastServer", "") ?: "", if (cancelTo != null) "" else prefs.getString("lastEmail", "") ?: "", cancelTo = cancelTo)
+
+    private fun readAccounts(): List<AccountInfo> = runCatching {
+        val a = org.json.JSONArray(prefs.getString("accounts", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> AccountInfo(o.getString("id"), o.getString("email"), o.getString("server"), o.getString("id") == accountId) } }
+    }.getOrDefault(emptyList())
+
+    private fun writeAccounts(list: List<AccountInfo>) {
+        prefs.edit().putString("accounts", org.json.JSONArray().also { a -> list.forEach { a.put(JSONObject().put("id", it.id).put("email", it.email).put("server", it.server)) } }.toString()).apply()
+    }
+
+    /** The accounts on this phone, the open one marked. */
+    fun accounts(): List<AccountInfo> = readAccounts().map { it.copy(active = it.id == accountId) }
+
+    private fun activate(id: String) {
+        accountId = id
+        prefs.edit().putString("activeAccount", id).apply()
+        store = baseStore.forAccount(prefixOf(id))
+        pin = PinUnlock(store)
+        Biometric.slot = prefixOf(id)
+        session = readSession()
+    }
+
+    /** Closes the open vault without changing the screen (switching accounts). */
+    private fun closeVault() {
+        syncJob?.cancel()
+        keys?.wipe(); keys = null; rawSync = null
+        clearAttachments()
+        pending?.masterKey?.fill(0); pending = null
+    }
+
+    /** Opens another account on this phone: its vault is locked until you unlock it. */
+    fun switchAccount(id: String) {
+        if (id == accountId || readAccounts().none { it.id == id }) return
+        closeVault()
+        activate(id)
+        _screen.value = screenForSession()
+    }
+
+    /** Starts signing in to another account; the open one is locked and stays on the phone. */
+    fun addAccount() {
+        val from = accountId
+        closeVault()
+        activate(UUID.randomUUID().toString().replace("-", "").take(8))
+        _screen.value = screenForSession(cancelTo = from)
+    }
+
+    /** Back from adding an account, to the one that was open. */
+    fun cancelAddAccount() {
+        val to = (_screen.value as? Screen.SignIn)?.cancelTo ?: return
+        store.clear()
+        activate(to)
+        _screen.value = screenForSession()
+    }
+
+    private fun rememberAccount(s: Session) {
+        val others = readAccounts().filter { it.id != accountId }
+        writeAccounts(others + AccountInfo(accountId, s.email, s.serverUrl, true))
     }
 
     private fun api(server: String, deviceId: String) =
@@ -114,6 +193,9 @@ class Warden(private val context: Context) {
             _screen.value = cur.copy(server = server, email = email, error = e.message); return
         }
         if (email.isBlank() || password.isEmpty()) { _screen.value = cur.copy(server = server, email = email, error = "Enter your email and master password"); return }
+        readAccounts().find { it.id != accountId && it.server == url && it.email.equals(email.trim(), ignoreCase = true) }?.let {
+            _screen.value = cur.copy(server = server, email = email, error = "This account is already on Warden. Switch to it from the account menu."); return
+        }
         _screen.value = cur.copy(server = url, email = email.trim(), busy = true, error = null)
         prefs.edit().putString("lastServer", url).putString("lastEmail", email.trim()).apply()
         applyServerIp()
@@ -133,7 +215,7 @@ class Warden(private val context: Context) {
                 handleToken(result)
             } catch (e: Exception) {
                 pending?.masterKey?.fill(0); pending = null
-                _screen.value = Screen.SignIn(url, email.trim(), error = friendly(e))
+                _screen.value = Screen.SignIn(url, email.trim(), error = friendly(e), cancelTo = cur.cancelTo)
             }
         }
     }
@@ -168,14 +250,19 @@ class Warden(private val context: Context) {
     fun cancelSignIn() {
         val p = pending
         pending?.masterKey?.fill(0); pending = null
-        _screen.value = Screen.SignIn(p?.server ?: prefs.getString("lastServer", "") ?: "", p?.email ?: prefs.getString("lastEmail", "") ?: "")
+        val back = readAccounts().filter { it.id != accountId }.firstOrNull()?.id?.takeIf { session == null }
+        _screen.value = Screen.SignIn(p?.server ?: prefs.getString("lastServer", "") ?: "", p?.email ?: prefs.getString("lastEmail", "") ?: "", cancelTo = back)
     }
 
     private suspend fun handleToken(result: TokenResult) {
         val p = pending ?: return
         when (result) {
             is TokenResult.TwoFactor -> _screen.value = Screen.TwoFactor(result.providers, result.emailHint)
-            is TokenResult.Failure -> { p.masterKey.fill(0); pending = null; _screen.value = Screen.SignIn(p.server, p.email, error = result.message) }
+            is TokenResult.Failure -> {
+                p.masterKey.fill(0); pending = null
+                val back = readAccounts().filter { it.id != accountId }.firstOrNull()?.id?.takeIf { session == null }
+                _screen.value = Screen.SignIn(p.server, p.email, error = result.message, cancelTo = back)
+            }
             is TokenResult.Success -> {
                 val api = api(p.server, deviceId())
                 val syncText = withContext(Dispatchers.IO) { api.sync(result.accessToken) }
@@ -190,6 +277,7 @@ class Warden(private val context: Context) {
                     System.currentTimeMillis() + result.expiresIn * 1000, result.kdf ?: p.kdf, protected,
                     result.rememberToken ?: session?.takeIf { it.email == p.email && it.serverUrl == p.server }?.rememberToken)
                 saveSession(s)
+                rememberAccount(s)
                 store.write(SYNC, syncText.toByteArray())
                 p.masterKey.fill(0); pending = null
                 openVault(userKey, sync, System.currentTimeMillis())
@@ -214,7 +302,7 @@ class Warden(private val context: Context) {
             }
             if (userKey == null) { _screen.value = cur.copy(busy = false, error = "Wrong master password"); return@launch }
             val cached = store.read(SYNC)?.let { runCatching { VaultReader.parse(String(it)) }.getOrNull() }
-            if (cached != null) openVault(userKey, cached, prefs.getLong("lastSync", 0)) else openVault(userKey, JSONObject(), 0)
+            if (cached != null) openVault(userKey, cached, prefs.getLong(mine("lastSync"), 0)) else openVault(userKey, JSONObject(), 0)
             sync()
         }
     }
@@ -228,7 +316,7 @@ class Warden(private val context: Context) {
             rawSync = sync
             VaultReader.vault(sync, k)
         }
-        if (syncedAt > 0) prefs.edit().putLong("lastSync", syncedAt).apply()
+        if (syncedAt > 0) prefs.edit().putLong(mine("lastSync"), syncedAt).apply()
         _screen.value = Screen.Unlocked(vault, lastSync = syncedAt)
         // Keep the copy that answers sign-in requests while locked up to date (the key changes if you rotate it).
         if (approveWhileLocked) keys?.user?.let { k -> val b = k.toBytes(); store.write(APPROVAL_KEY, b); b.fill(0) }
@@ -373,7 +461,7 @@ class Warden(private val context: Context) {
         val sync = change(rawSync ?: JSONObject())
         withContext(Dispatchers.IO) { store.write(SYNC, sync.toString().toByteArray()) }
         val cur = _screen.value as? Screen.Unlocked
-        openVault(k.user, sync, prefs.getLong("lastSync", 0))
+        openVault(k.user, sync, prefs.getLong(mine("lastSync"), 0))
         (_screen.value as? Screen.Unlocked)?.let { if (cur != null) _screen.value = it.copy(lastSync = cur.lastSync) }
     }
 
@@ -431,6 +519,43 @@ class Warden(private val context: Context) {
         return sendLink(saved.optString("accessId"), material)
     }
 
+    /**
+     * Makes a file Send and returns its share link. The file and its name are encrypted with the Send's key, which is
+     * only in the link; the recipient opens it in the web vault.
+     */
+    suspend fun createFileSend(name: String, fileName: String, bytes: ByteArray, notes: String, days: Int, maxViews: Int?, password: String?): String {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val material = WardenCrypto.randomBytes(16)
+        val key = WardenCrypto.sendKey(material)
+        val now = java.time.Instant.now()
+        val encName: String; val enc: ByteArray; val body: JSONObject
+        try {
+            encName = WardenCrypto.encryptString(fileName, key)
+            enc = withContext(Dispatchers.Default) { WardenCrypto.encryptFile(bytes, key) }
+            body = JSONObject().put("type", 1)
+                .put("name", WardenCrypto.encryptString(name.ifBlank { fileName }, key))
+                .put("notes", notes.takeIf { it.isNotBlank() }?.let { WardenCrypto.encryptString(it, key) } ?: JSONObject.NULL)
+                .put("key", WardenCrypto.encrypt(material, k.user).toString())
+                .put("text", JSONObject.NULL)
+                .put("file", JSONObject().put("fileName", encName))
+                .put("fileLength", enc.size.toLong())
+                .put("maxAccessCount", maxViews ?: JSONObject.NULL)
+                .put("deletionDate", now.plusSeconds(days * 86_400L).toString())
+                .put("expirationDate", JSONObject.NULL)
+                .put("disabled", false).put("hideEmail", false)
+                .put("password", password?.takeIf { it.isNotEmpty() }?.let { WardenCrypto.b64(WardenCrypto.pbkdf2(it.toByteArray(), material, 100_000, 32)) } ?: JSONObject.NULL)
+        } finally { key.wipe() }
+        val saved = online { api, t ->
+            val answer = api.sendFileV2(t, body)
+            val send = answer.optJSONObject("sendResponse") ?: throw VaultwardenApi.ApiException("The server didn't make the Send")
+            try { api.uploadFile(t, answer, encName, enc, "Couldn't upload the file") }
+            catch (e: Exception) { send.optString("id").takeIf { it.isNotEmpty() }?.let { runCatching { api.deleteSend(t, it) } }; throw e }
+            send
+        }
+        applyChange { sync -> (sync.optJSONArray("sends") ?: org.json.JSONArray().also { sync.put("sends", it) }).put(saved); sync }
+        return sendLink(saved.optString("accessId"), material)
+    }
+
     suspend fun deleteSend(id: String) {
         online { api, token -> api.deleteSend(token, id) }
         applyChange { sync -> sync.optJSONArray("sends")?.let { a -> val next = org.json.JSONArray(); for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("id") != id) next.put(it) }; sync.put("sends", next) }; sync }
@@ -463,11 +588,20 @@ class Warden(private val context: Context) {
 
     fun clearHistory() = store.delete(HISTORY)
 
+    /** The email alias service and its API key for the username generator (sealed on this phone, per account). */
+    var aliasSettings: com.williamsfyi.warden.vault.EmailAliases.Settings
+        get() = com.williamsfyi.warden.vault.EmailAliases.Settings.fromJson(store.read(ALIASES)?.let { runCatching { JSONObject(String(it)) }.getOrNull() })
+        set(v) = store.write(ALIASES, v.toJson().toString().toByteArray())
+
+    /** Makes a new email alias with the chosen service. */
+    suspend fun createAlias(website: String?): String =
+        withContext(Dispatchers.IO) { com.williamsfyi.warden.vault.EmailAliases.create(aliasSettings, website) }
+
     /** Items opened lately, newest first (only their ids are kept). */
-    val recentIds: List<String> get() = (prefs.getString("recent", "") ?: "").split(',').filter { it.isNotEmpty() }
+    val recentIds: List<String> get() = (prefs.getString(mine("recent"), "") ?: "").split(',').filter { it.isNotEmpty() }
 
     fun markUsed(id: String) {
-        prefs.edit().putString("recent", (listOf(id) + recentIds.filter { it != id }).take(12).joinToString(",")).apply()
+        prefs.edit().putString(mine("recent"), (listOf(id) + recentIds.filter { it != id }).take(12).joinToString(",")).apply()
     }
 
     /** Downloads and decrypts an attachment into Warden's private cache; the file is removed when Warden locks. */
@@ -487,6 +621,52 @@ class Warden(private val context: Context) {
         }
     }
 
+    /** Largest file Warden encrypts in memory to attach or send. */
+    val maxFileBytes = 100L * 1024 * 1024
+
+    /**
+     * Encrypts a file on the phone and attaches it to an item: a new key for the file, sealed with the item's key,
+     * and the file's name encrypted too. The server only ever gets the encrypted file.
+     */
+    suspend fun addAttachment(itemId: String, fileName: String, bytes: ByteArray) {
+        val k = keys ?: throw IllegalStateException("Warden is locked")
+        val raw = rawCipher(itemId) ?: throw IllegalStateException("That item isn't in this vault any more")
+        val itemKey = VaultWriter.keyFor(raw, k) ?: throw IllegalStateException("This phone doesn't have the key for that item")
+        val (body, encName, enc) = withContext(Dispatchers.Default) {
+            val fileKey = WardenCrypto.SymmetricKey.random()
+            try {
+                val encName = WardenCrypto.encryptString(fileName, itemKey)
+                val enc = WardenCrypto.encryptFile(bytes, fileKey)
+                val body = JSONObject().put("key", WardenCrypto.encrypt(fileKey.toBytes(), itemKey).toString())
+                    .put("fileName", encName).put("fileSize", enc.size.toLong()).put("adminRequest", false)
+                Triple(body, encName, enc)
+            } finally {
+                fileKey.wipe()
+                if (itemKey !== k.user && !k.orgs.values.any { it === itemKey }) itemKey.wipe()
+            }
+        }
+        online { api, t ->
+            val answer = api.attachmentV2(t, itemId, body)
+            try { api.uploadFile(t, answer, encName, enc, "Couldn't upload the file") }
+            catch (e: Exception) {
+                // Don't leave an empty attachment behind.
+                answer.optString("attachmentId").takeIf { it.isNotEmpty() }?.let { runCatching { api.deleteAttachment(t, itemId, it) } }
+                throw e
+            }
+        }
+        refreshItem(itemId)
+    }
+
+    suspend fun deleteAttachment(itemId: String, attachmentId: String) {
+        online { api, t -> api.deleteAttachment(t, itemId, attachmentId) }
+        refreshItem(itemId)
+    }
+
+    private suspend fun refreshItem(id: String) {
+        val updated = runCatching { VaultReader.parse(online { api, t -> api.getCipher(t, id) }) }.getOrNull()
+        if (updated != null && updated.has("id")) applyChange { VaultWriter.replaceCipher(it, updated) } else sync()
+    }
+
     private fun clearAttachments() { java.io.File(context.cacheDir, "attachments").deleteRecursively() }
 
     /** Runs [block] with the open keyring (passkeys decrypt their private keys with it). */
@@ -496,7 +676,7 @@ class Warden(private val context: Context) {
 
     // ----- PIN unlock -----
 
-    private val pin = PinUnlock(store)
+    private var pin = PinUnlock(store)
     val pinEnabled: Boolean get() = pin.isEnabled
 
     suspend fun enablePin(code: String) {
@@ -526,7 +706,7 @@ class Warden(private val context: Context) {
                 _screen.value = cur.copy(busy = false, error = "Your account key changed. Unlock with your master password.")
                 return@launch
             }
-            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong("lastSync", 0) else 0)
+            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong(mine("lastSync"), 0) else 0)
             sync()
         }
     }
@@ -558,7 +738,7 @@ class Warden(private val context: Context) {
                 _screen.value = cur.copy(error = "Your account key changed. Unlock with your master password.")
                 return@launch
             }
-            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong("lastSync", 0) else 0)
+            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong(mine("lastSync"), 0) else 0)
             sync()
         }
     }
@@ -632,13 +812,18 @@ class Warden(private val context: Context) {
         _screen.value = Screen.Locked(s.email, s.serverUrl)
     }
 
+    /** Signs out of the open account and removes it from this phone; another account on the phone opens (locked). */
     fun signOut() {
-        syncJob?.cancel()
-        keys?.wipe(); keys = null; rawSync = null
+        closeVault()
         Biometric.forget(context); store.delete("pin")
         val s = session
         store.clear()
         session = null
+        prefs.edit().remove(mine("lastSync")).remove(mine("recent")).apply()
+        val others = readAccounts().filter { it.id != accountId }
+        writeAccounts(others)
+        if (others.isNotEmpty()) { activate(others.first().id); _screen.value = screenForSession(); return }
+        activate("")
         _screen.value = Screen.SignIn(s?.serverUrl ?: "", s?.email ?: "")
     }
 
@@ -682,5 +867,6 @@ class Warden(private val context: Context) {
         private const val SYNC = "vault"
         private const val HISTORY = "generator-history"
         private const val APPROVAL_KEY = "approval-key"
+        private const val ALIASES = "alias-service"
     }
 }
