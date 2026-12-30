@@ -3651,6 +3651,24 @@ test('sign-in: the server is kept as you type it and Enter goes on to the email,
   await p.close();
 });
 
+test('settings: Warden takes over Brave\'s "Offer to save passwords and passkeys" from the vault\'s offer, and gives it back', async () => {
+  const p = await popupTab();
+  const saving = () => p.eval(() => chrome.privacy.services.passwordSavingEnabled.get({}));
+  await p.eval(async () => { const { settings = {} } = await chrome.storage.local.get('settings'); delete settings.defaultAsked; delete settings.defaultManager; await chrome.storage.local.set({ settings }); });
+  await reload(p);
+  await shows(p, 'Make Warden Brave\'s password manager');
+  await button(p, 'Turn on');
+  await until('Brave\'s setting off, by Warden', async () => { const r = await saving(); return r.value === false && r.levelOfControl === 'controlled_by_this_extension'; });
+  await until('saved', async () => (await settingsOf(p)).defaultManager === true);
+  assert.ok(!(await text(p)).includes('Make Warden Brave\'s password manager'), 'the offer goes');
+  await button(p, 'Settings'); await settingRow(p, 'Autofill');
+  await shows(p, 'Brave won\'t offer to save passwords or passkeys');
+  await switchRow(p, 'Make Warden your default password manager');
+  await until('given back', async () => (await saving()).levelOfControl !== 'controlled_by_this_extension');
+  await until('saved', async () => (await settingsOf(p)).defaultManager === false);
+  await p.close();
+});
+
 test('vault tab: archive, trash, restore, favorites and folders', async () => {
   const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
   const p = await appTab();

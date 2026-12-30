@@ -57,8 +57,10 @@ vault tab) and **Settings** (your vaults, Never lock, appearance, lock, Cards & 
   the vault is removed from this browser, unless it has changes still waiting to sync); the devices signed in to the
   account (remove one, where your server supports it); the fingerprint phrase; two-step login (in your web vault); and
   **Change master password** (your vault key stays the same; this browser logs in again with the new password).
-- **Autofill**: make Warden the browser's password manager (turns off Brave's own password, address and card filling,
-  after asking for the permission); the menu under login fields and now under card and address fields (cards and
+- **Autofill**: make Warden the browser's password manager: Brave's own **Offer to save passwords and passkeys** (and its
+  address and card filling) goes off, as Bitwarden does it. The vault offers it once after you sign in. Where another
+  extension (like Bitwarden) has that setting, Brave goes with the one installed last: Warden says so, and takes over once
+  you press **Disable** next to it in Brave's password settings or remove it; the menu under login fields and now under card and address fields (cards and
   identities fill the whole form, also across a checkout's frames), or only when a field is clicked; cards and
   identities among the popup's Autofill suggestions; the autofill shortcut; autofill on page load (off by default,
   https only, never logins that re-prompt; logins keep their own choice from other Bitwarden apps); the right-click
@@ -266,6 +268,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.7.0 | Warden takes over Brave's **Offer to save passwords and passkeys** (offered once in the vault, and in Settings > Autofill), says when another extension like Bitwarden has it, and keeps it after a restart |
 | 0.6.2 | Fix: after logging in, the popup stayed as small as the login screen had made it |
 | 0.6.1 | The server address is kept as you type it (Enter goes on to the email), so closing the popup doesn't lose it |
 | 0.6.0 | Single sign-on with a **2-step code**, **Key Connector** and **trusted devices** (approve from another device or by an administrator, Remember this device); Unlock with single sign-on on the lock screen |

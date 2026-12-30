@@ -1331,6 +1331,7 @@ function vaultView() {
     },
   }, icon('sync'), syncWord);
   const stillLocked = locked().length;
+  const offer = h('div', { className: 'offer' });
   const me = acct(unlocked()[0]?.id) || accounts[0];
   renderTabbed(
     h('header', { className: 'head' },
@@ -1345,8 +1346,18 @@ function vaultView() {
       h('div', { className: 'filterrow' }, chip, clearChip),
       stillLocked > 0 && h('div', { className: 'lockednote' }, icon('lock'), h('span', {}, `${stillLocked === 1 ? 'A vault is' : `${stillLocked} vaults are`} locked`), h('button', { className: 'link', onclick: unlockView }, `${stillLocked} locked`))),
     typeMenu,
-    h('main', { className: 'scroll' }, list, h('p', { id: 'status', className: 'err' })),
+    h('main', { className: 'scroll' }, offer, list, h('p', { id: 'status', className: 'err' })),
     tabs('Vault'));
+  // Once: offer to take over Brave's "Offer to save passwords and passkeys", so the two don't both ask.
+  if (!st.settings?.defaultAsked && !mode) managerState().then((m) => {
+    if (m.wanted || m.level === 'not_controllable' || m.level === 'unknown' || !offer.isConnected) return;
+    const note = h('p', {}, m.level === 'controlled_by_other_extensions' ? 'Another extension (like Bitwarden) has Brave\'s password saving now. Turn this on, then press Disable next to it in Brave\'s settings.' : 'Brave stops offering to save passwords and passkeys, and filling its own addresses and cards, so only Warden asks.');
+    offer.replaceChildren(h('div', { className: 'offercard' }, h('span', { className: 'sicon' }, icon('shield')),
+      h('div', {}, h('b', {}, 'Make Warden Brave\'s password manager'), note,
+        h('div', { className: 'inline' },
+          h('button', { type: 'button', className: 'primary', onclick: async () => { try { await setManager(true); offer.replaceChildren(); status('Warden is the password manager'); } catch (e) { status(e.message); } } }, 'Turn on'),
+          h('button', { type: 'button', className: 'quiet', onclick: async () => { offer.replaceChildren(); await saveSettings({ defaultAsked: true }); } }, 'Not now')))));
+  }).catch(() => {});
   draw();
   if (notice) status(notice), notice = '';
   q.focus();
@@ -1620,33 +1631,39 @@ function choice(label, sub, value, options, change) {
 }
 const openBrowserPage = (url) => { chrome.tabs.create({ url }).catch(() => {}); window.close(); };
 
+// --- Brave's "Offer to save passwords and passkeys": Warden takes it over (chrome.privacy), as Bitwarden does --------------
+const MANAGER = ['passwordSavingEnabled', 'autofillAddressEnabled', 'autofillCreditCardEnabled'];
+/** wanted: Warden was asked to be the password manager; level: who's in charge of Brave's setting now. Where several
+ * extensions set it, Brave goes with the one installed last; Warden's own choice takes over once that one lets go. */
+async function managerState() {
+  const r = await chrome.privacy?.services?.passwordSavingEnabled?.get({}).catch(() => null);
+  const level = r?.levelOfControl || 'unknown';
+  return { wanted: !!st.settings?.defaultManager || (level === 'controlled_by_this_extension' && r.value === false), level, value: r?.value };
+}
+async function setManager(on) {
+  if (!chrome.privacy?.services) throw new Error('This browser doesn\'t let extensions change that setting');
+  for (const k of MANAGER) await (on ? chrome.privacy.services[k]?.set({ value: false }) : chrome.privacy.services[k]?.clear({}));
+  await saveSettings({ defaultManager: on, defaultAsked: true });
+}
+const managerNote = (m) => h('small', { className: 'mstate' },
+  m.level === 'controlled_by_other_extensions' ? h('span', {}, h('b', { className: 'warn' }, 'Another extension is in charge right now'), ' (Bitwarden, for example). Press ', h('b', {}, 'Disable'),
+    ' next to it in Brave\'s password settings, or remove it, and Warden takes over. ', h('button', { type: 'button', className: 'link', onclick: (e) => { e.preventDefault(); openBrowserPage('chrome://password-manager/settings'); } }, 'Open Brave\'s password settings'))
+  : m.level === 'not_controllable' ? 'A policy on this computer decides this setting.'
+  : m.level === 'controlled_by_this_extension' && m.value === false ? h('span', {}, h('b', { className: 'ok' }, 'On'), ': Brave won\'t offer to save passwords or passkeys; Warden does. ',
+    h('button', { type: 'button', className: 'link', onclick: (e) => { e.preventDefault(); openBrowserPage('chrome://password-manager/settings'); } }, 'Manage browser settings'))
+  : h('button', { type: 'button', className: 'link', onclick: (e) => { e.preventDefault(); openBrowserPage('chrome://password-manager/settings'); } }, 'Manage browser settings'));
+
 async function autofillView() {
   const P = await import('./prefs.js');
   const s = P.withDefaults(st.settings);
   const set = (k) => (v) => saveSettings({ [k]: v });
-  // Make Warden the default: turns off the browser's own password, address and card filling (the privacy permission is
-  // asked for the first time). Off again hands those settings back to the browser.
-  const privacyOn = async () => {
-    if (!chrome.privacy?.services?.passwordSavingEnabled) return false;
-    const r = await chrome.privacy.services.passwordSavingEnabled.get({}).catch(() => null);
-    return r?.levelOfControl === 'controlled_by_this_extension' && r.value === false;
-  };
-  const SERVICES = ['passwordSavingEnabled', 'autofillAddressEnabled', 'autofillCreditCardEnabled'];
-  const def = toggle('Make Warden your default password manager', 'Turns off the browser\'s own password, address and card filling so the two don\'t both pop up.', await privacyOn().catch(() => false), async (on, input) => {
-    try {
-      if (on) {
-        if (!(await chrome.permissions.request({ permissions: ['privacy'] }))) { input.checked = false; return status('Warden needs that permission to change the browser\'s setting'); }
-        for (const k of SERVICES) await chrome.privacy.services[k]?.set({ value: false });
-        const r = await chrome.privacy.services.passwordSavingEnabled.get({});
-        if (r.levelOfControl !== 'controlled_by_this_extension') { input.checked = false; return status('Another extension or a policy controls this browser setting'); }
-        status('The browser\'s own autofill is off');
-      } else {
-        for (const k of SERVICES) await chrome.privacy?.services?.[k]?.clear({});
-        status('The browser\'s own autofill settings are back');
-      }
-    } catch (e) { input.checked = !on; status(e.message); }
+  // Make Warden the default: Brave's own "Offer to save passwords and passkeys" (and its address and card filling) off.
+  const m = await managerState();
+  const def = toggle('Make Warden your default password manager', 'Turns off Brave\'s own "Offer to save passwords and passkeys", and its address and card filling, so only Warden asks.', m.wanted, async (on, input) => {
+    try { await setManager(on); def.querySelector?.('.mstate')?.replaceWith(managerNote(await managerState())); status(on ? 'Warden is the password manager' : 'Brave\'s own settings are back'); }
+    catch (e) { input.checked = !on; status(e.message); }
   });
-  def.querySelector?.('.stext')?.append(h('button', { type: 'button', className: 'link', onclick: (e) => { e.preventDefault(); openBrowserPage('chrome://settings/autofill'); } }, 'Manage browser settings'));
+  def.querySelector?.('.stext')?.append(managerNote(m));
   const sub = [
     toggle('Display identities as suggestions', '', s.menuIdentities, set('menuIdentities'), { indent: true }),
     toggle('Display cards as suggestions', '', s.menuCards, set('menuCards'), { indent: true }),

@@ -137,6 +137,14 @@ async function menus() {
     C.contextMenus.create({ id: 'warden-lock', title: 'Lock Warden', contexts: ['action'] });
   });
 }
+// Warden as Brave's password manager (Settings > Autofill): asked for again when the browser starts, in case Brave
+// dropped it, so "Offer to save passwords and passkeys" stays off.
+async function keepManager() {
+  if (!(await settings()).defaultManager || !C.privacy?.services) return;
+  for (const k of ['passwordSavingEnabled', 'autofillAddressEnabled', 'autofillCreditCardEnabled']) await C.privacy.services[k]?.set({ value: false }).catch(() => {});
+}
+C.runtime.onInstalled?.addListener(() => keepManager().catch(() => {}));
+C.runtime.onStartup?.addListener(() => keepManager().catch(() => {}));
 C.runtime.onInstalled?.addListener(menus);
 C.runtime.onStartup?.addListener(menus);
 C.contextMenus?.onClicked.addListener(async (info, tab) => {

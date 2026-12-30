@@ -401,3 +401,12 @@ button.alt .i { width: 18px; height: 18px; color: var(--primary); }
 .altdone .i { width: 44px; height: 44px; color: var(--primary); }
 .altdone h2 { margin: 6px 0 0; }
 html:has(main#app.tabbed), html:has(main#app.tabbed) body { overflow: hidden; }
+.mstate { display: block; margin-top: 4px; }
+.mstate .warn { color: #f59e0b; }
+.mstate .ok { color: var(--primary); }
+.mstate .link { padding: 0; font-size: 12px; font-weight: 600; }
+.offercard { display: flex; gap: 12px; margin: 10px 0 4px; padding: 14px; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 14%, var(--card)), var(--card)); }
+.offercard b { font-size: 14px; }
+.offercard p { margin: 3px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.offercard .inline { gap: 8px; }
