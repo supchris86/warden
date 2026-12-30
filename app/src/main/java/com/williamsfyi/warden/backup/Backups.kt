@@ -19,14 +19,14 @@ import com.williamsfyi.warden.vault.Export
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * Automatic encrypted backups: a password-protected export of the vault (the format Bitwarden and Vaultwarden import),
- * made on a schedule and kept in Mailflare Drive or a folder you pick. The newest [KEEP] are kept; older ones go to the
+ * made on a schedule and kept in a folder you pick (on the phone, or any storage app: Files, Google Drive, Dropbox,
+ * OneDrive, a USB stick…) or on a WebDAV server (Nextcloud, ownCloud, Synology, a NAS…). The newest [KEEP] are kept; older ones go to the
  * trash.
  *
  * The backup password is yours, separate from the master password, so a backup can be restored into any account, even
@@ -38,22 +38,22 @@ object Backups {
     const val KEEP = 10
     const val PREFIX = "Warden backup"
     private const val KEY_FILE = "backup-key"
-    private const val DRIVE_FILE = "backup-drive"
+    private const val DAV_FILE = "backup-webdav"
     private const val CHANNEL = "backups"
 
-    enum class Where { NONE, DRIVE, FOLDER }
+    enum class Where { NONE, FOLDER, WEBDAV }
 
     data class Status(val where: Where, val everyDays: Int, val hasPassword: Boolean, val last: Long, val error: String?,
-                      val folderName: String?, val driveEmail: String?, val driveOrigin: String?)
+                      val folderName: String?, val davUrl: String?, val davUser: String?)
 
     private fun p(w: Warden, k: String) = w.setting("backup-$k")
 
     fun status(w: Warden): Status {
         val s = w.settings
         val where = runCatching { Where.valueOf(s.getString(p(w, "where"), "NONE")!!) }.getOrDefault(Where.NONE)
-        val drive = readDrive(w)
+        val dav = readDav(w)
         return Status(where, s.getInt(p(w, "every"), 1), w.accountStore.read(KEY_FILE) != null, s.getLong(p(w, "last"), 0),
-            s.getString(p(w, "error"), null), s.getString(p(w, "folder-name"), null), drive?.optString("email"), drive?.optString("origin"))
+            s.getString(p(w, "error"), null), s.getString(p(w, "folder-name"), null), dav?.optString("url"), dav?.optString("user"))
     }
 
     fun setEvery(w: Warden, days: Int) = w.settings.edit().putInt(p(w, "every"), days).apply()
@@ -75,36 +75,21 @@ object Backups {
         w.settings.edit().putString(p(w, "folder"), tree.toString()).putString(p(w, "folder-name"), name).putString(p(w, "where"), Where.FOLDER.name).apply()
     }
 
-    // ----- Mailflare Drive -----
+    // ----- WebDAV (Nextcloud, ownCloud, Synology, a NAS…) -----
 
-    private fun readDrive(w: Warden) = w.accountStore.read(DRIVE_FILE)?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
+    private fun readDav(w: Warden) = w.accountStore.read(DAV_FILE)?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
 
-    /** Starts Sign in with Mailflare: the address to open in the browser. */
-    fun driveSignInUrl(w: Warden, server: String): String {
-        val origin = server.trim().trimEnd('/').let { if ("://" in it) it else "https://$it" }
-        val verifier = WardenCrypto.b64url(WardenCrypto.randomBytes(48))
-        val state = WardenCrypto.b64url(WardenCrypto.randomBytes(16))
-        val challenge = WardenCrypto.b64url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-        w.settings.edit().putString("backup-sso", JSONObject().put("origin", origin).put("verifier", verifier).put("state", state)
-            .put("account", w.setting("")).toString()).apply()
-        return MailflareDrive.approveUrl(origin, state, challenge, "Warden on ${android.os.Build.MODEL}")
+    /** Checks the address and sign-in (making the folder if needed), then keeps them sealed on the phone. */
+    suspend fun setWebDav(w: Warden, url: String, user: String, password: String) = withContext(Dispatchers.IO) {
+        val dav = WebDav(url, user, password)
+        dav.prepare()
+        w.accountStore.write(DAV_FILE, JSONObject().put("url", dav.folder).put("user", user).put("password", password).toString().toByteArray())
+        w.settings.edit().putString(p(w, "where"), Where.WEBDAV.name).remove(p(w, "error")).apply()
     }
 
-    /** The browser came back with a code (SsoActivity): trade it for a Drive session. */
-    suspend fun finishDriveSignIn(w: Warden, code: String, state: String) = withContext(Dispatchers.IO) {
-        val pend = w.settings.getString("backup-sso", null)?.let { JSONObject(it) } ?: throw IllegalStateException("That sign-in has ended. Start again from Warden.")
-        w.settings.edit().remove("backup-sso").apply()
-        if (pend.optString("state") != state) throw IllegalStateException("That sign-in didn't come from this phone. Start again from Warden.")
-        if (pend.optString("account") != w.setting("")) throw IllegalStateException("You switched accounts meanwhile. Start again from Warden.")
-        val origin = pend.optString("origin")
-        val (session, email) = MailflareDrive.exchange(origin, code, pend.optString("verifier"))
-        w.accountStore.write(DRIVE_FILE, JSONObject().put("origin", origin).put("session", session).put("email", email).toString().toByteArray())
-        w.settings.edit().putString(p(w, "where"), Where.DRIVE.name).remove(p(w, "error")).apply()
-    }
-
-    fun signOutDrive(w: Warden) {
-        w.accountStore.delete(DRIVE_FILE)
-        if (status(w).where == Where.DRIVE) setWhere(w, Where.NONE)
+    fun forgetWebDav(w: Warden) {
+        w.accountStore.delete(DAV_FILE)
+        if (status(w).where == Where.WEBDAV) setWhere(w, Where.NONE)
     }
 
     // ----- making one -----
@@ -132,7 +117,7 @@ object Backups {
             }
             withContext(Dispatchers.IO) {
                 when (s.where) {
-                    Where.DRIVE -> toDrive(w, name, bytes)
+                    Where.WEBDAV -> toWebDav(w, name, bytes)
                     Where.FOLDER -> toFolder(w, name, bytes)
                     Where.NONE -> throw IllegalStateException("Choose where backups go first")
                 }
@@ -148,17 +133,12 @@ object Backups {
         }
     }
 
-    private fun toDrive(w: Warden, name: String, bytes: ByteArray) {
-        val d = readDrive(w) ?: throw IllegalStateException("Sign in to Mailflare Drive first")
-        val drive = MailflareDrive(d.getString("origin"), d.getString("session"))
-        try {
-            val folder = drive.folder()
-            drive.upload(folder, name, bytes)
-            drive.trash(drive.files(folder, PREFIX).drop(KEEP).map { it.id })
-        } catch (e: MailflareDrive.SignedOut) {
-            w.accountStore.delete(DRIVE_FILE)
-            throw e
-        }
+    private fun toWebDav(w: Warden, name: String, bytes: ByteArray) {
+        val d = readDav(w) ?: throw IllegalStateException("Set up the WebDAV folder first")
+        val dav = WebDav(d.getString("url"), d.optString("user"), d.optString("password"))
+        dav.prepare()
+        dav.upload(name, bytes)
+        dav.files(PREFIX).sortedDescending().drop(KEEP).forEach { runCatching { dav.delete(it) } }
     }
 
     private fun toFolder(w: Warden, name: String, bytes: ByteArray) {

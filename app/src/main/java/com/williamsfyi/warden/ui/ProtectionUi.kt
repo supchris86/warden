@@ -182,7 +182,7 @@ private fun BackupsRow(warden: Warden) {
     var version by remember { mutableIntStateOf(0) }
     val st = remember(version, open) { Backups.status(warden) }
     val sub = when {
-        st.where == Backups.Where.NONE || !st.hasPassword -> "Off. Encrypted backups to Mailflare Drive or a folder, on a schedule"
+        st.where == Backups.Where.NONE || !st.hasPassword -> "Off. Encrypted backups to a folder or WebDAV, on a schedule"
         st.error != null -> "Didn't work last time: ${st.error}"
         st.last > 0 -> "${whereLabel(st)} · last ${DateUtils.getRelativeTimeSpanString(st.last)}"
         else -> "${whereLabel(st)} · first one after the next sync"
@@ -192,7 +192,7 @@ private fun BackupsRow(warden: Warden) {
 }
 
 private fun whereLabel(st: Backups.Status) = when (st.where) {
-    Backups.Where.DRIVE -> "Mailflare Drive" + (st.driveEmail?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: "")
+    Backups.Where.WEBDAV -> "WebDAV" + (st.davUrl?.let { runCatching { " (" + Uri.parse(it).host + ")" }.getOrDefault("") } ?: "")
     Backups.Where.FOLDER -> st.folderName ?: "A folder"
     Backups.Where.NONE -> "Off"
 }
@@ -205,7 +205,7 @@ private fun BackupsDialog(warden: Warden, onChanged: () -> Unit, onDismiss: () -
     val st = remember(version) { Backups.status(warden) }
     fun changed() { version++; onChanged() }
     var askPassword by remember { mutableStateOf(false) }
-    var askDrive by remember { mutableStateOf(false) }
+    var askDav by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
@@ -221,15 +221,19 @@ private fun BackupsDialog(warden: Warden, onChanged: () -> Unit, onDismiss: () -
                     style = MaterialTheme.typography.bodyMedium)
                 Text("Where", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
                 Choice("Off", st.where == Backups.Where.NONE) { Backups.setWhere(warden, Backups.Where.NONE); changed() }
-                Choice("Mailflare Drive" + (st.driveEmail?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), st.where == Backups.Where.DRIVE) {
-                    if (st.driveOrigin != null) { Backups.setWhere(warden, Backups.Where.DRIVE); changed() } else askDrive = true
-                }
                 Choice("A folder" + (st.folderName?.let { " · $it" } ?: ""), st.where == Backups.Where.FOLDER) { pickFolder.launch(null) }
+                Text("On the phone, or in any storage app that offers folders: Files, Google Drive, Dropbox, OneDrive, a USB stick…",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 48.dp))
+                Choice("WebDAV" + (st.davUrl?.let { " · " + (Uri.parse(it).host ?: it) } ?: ""), st.where == Backups.Where.WEBDAV) {
+                    if (st.davUrl != null && st.where != Backups.Where.WEBDAV) { Backups.setWhere(warden, Backups.Where.WEBDAV); changed() } else askDav = true
+                }
+                Text("Nextcloud, ownCloud, Synology, a NAS, most self-hosted storage", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 48.dp))
                 Text("How often", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
                 Choice("Every day", st.everyDays == 1) { Backups.setEvery(warden, 1); changed() }
                 Choice("Every week", st.everyDays == 7) { Backups.setEvery(warden, 7); changed() }
                 TextButton(onClick = { askPassword = true }) { Text(if (st.hasPassword) "Change the backup password" else "Set a backup password") }
-                if (st.driveOrigin != null) TextButton(onClick = { Backups.signOutDrive(warden); changed() }) { Text("Sign out of Mailflare Drive") }
+                if (st.davUrl != null) TextButton(onClick = { Backups.forgetWebDav(warden); changed() }) { Text("Forget the WebDAV sign-in") }
                 st.error?.let { Text("Last time: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
@@ -253,23 +257,42 @@ private fun BackupsDialog(warden: Warden, onChanged: () -> Unit, onDismiss: () -
             Toast.makeText(context, "Backup password set. Keep it somewhere safe: you'll need it to restore.", Toast.LENGTH_LONG).show()
         }
     }
-    if (askDrive) {
-        var server by remember { mutableStateOf("mail.williamsfyi.com") }
-        AlertDialog(onDismissRequest = { askDrive = false }, title = { Text("Mailflare Drive") },
-            text = {
-                Column {
-                    Text("Sign in with Mailflare in your browser. Warden only writes to a \"Warden backups\" folder.", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(server, { server = it }, label = { Text("Mailflare address") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+    if (askDav) WebDavDialog(warden, st) { ok -> askDav = false; if (ok) changed() }
+}
+
+@Composable
+private fun WebDavDialog(warden: Warden, st: Backups.Status, onDone: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(st.davUrl ?: "") }
+    var user by remember { mutableStateOf(st.davUser ?: "") }
+    var pw by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = { if (!busy) onDone(false) }, title = { Text("WebDAV folder") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("The address of the folder for backups (Warden makes it if it isn't there). For Nextcloud: https://your-cloud/remote.php/dav/files/your-name/Warden backups. Use an app password if your service has them.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(url, { url = it; error = null }, label = { Text("Folder address") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                OutlinedTextField(user, { user = it; error = null }, label = { Text("User name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(pw, { pw = it; error = null }, label = { Text("Password or app password") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), isError = error != null,
+                    supportingText = error?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && url.isNotBlank() && user.isNotBlank() && pw.isNotEmpty(), onClick = {
+                busy = true; error = null
+                scope.launch {
+                    runCatching { Backups.setWebDav(warden, url, user.trim(), pw) }
+                        .onSuccess { Toast.makeText(context, "WebDAV folder ready for backups", Toast.LENGTH_SHORT).show(); onDone(true) }
+                        .onFailure { error = it.message ?: "Couldn't open that folder" }
+                    busy = false
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = server.isNotBlank(), onClick = {
-                    askDrive = false
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Backups.driveSignInUrl(warden, server))))
-                }) { Text("Sign in") }
-            },
-            dismissButton = { TextButton(onClick = { askDrive = false }) { Text("Cancel") } })
-    }
+            }) { Text(if (busy) "Checking…" else "Save") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { onDone(false) }) { Text("Cancel") } })
 }
 
 @Composable

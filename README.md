@@ -59,10 +59,10 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
   2-step keys, cards, addresses and notes straight to another password manager, or bring them in from one, with no
   file in between. Warden shows what will be shared and asks you to unlock and confirm first.
 - **Automatic backups** (Settings, Protection): a password-protected export on a schedule (daily or weekly), saved to
-  **Mailflare Drive** (Sign in with Mailflare; Warden only writes to a "Warden backups" folder) or to any folder you
-  pick. The newest 10 are kept. The backup password is separate from your master password, so a backup restores into
-  any Bitwarden or Vaultwarden account; Warden keeps only the key made from it, sealed on the phone. Backups are made
-  while the vault is open, after a sync.
+  **a folder** (on the phone, or any storage app that offers folders: Files, Google Drive, Dropbox, OneDrive, a USB
+  stick) or a **WebDAV** server (Nextcloud, ownCloud, Synology, a NAS). The newest 10 are kept. The backup password is
+  separate from your master password, so a backup restores into any Bitwarden or Vaultwarden account; Warden keeps only
+  the key made from it, sealed on the phone. Backups are made while the vault is open, after a sync.
 - **Export** (asks for your master password first), in the formats Bitwarden and Vaultwarden import:
   - **Encrypted (this account)**: items stay encrypted with your account key; only this account can import it.
   - **Password protected**: encrypted with a password you choose (PBKDF2, 600,000 rounds); any account can import it.
@@ -96,6 +96,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 
 **Security**
 - **Unlocking**: biometric unlock (Android Keystore), a PIN (Argon2id; five wrong tries removes it), and auto-lock after a time you choose.
+- **Straight to the fingerprint**: when you unlocked with your fingerprint (or face) last time, Warden opens with that
+  prompt already showing, each time you come back to it. Turn it off in Settings, Security.
 - **Master password re-prompt** for items marked to ask for it.
 - **Travel mode** (Settings, Protection): before a trip, keep only the folders you choose on this phone. Everything else
   is removed from it (not hidden): it isn't in the sealed vault copy, search, autofill or exports. Nothing on the screen
@@ -253,7 +255,8 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
-| 0.11.0 | Works offline; breach alerts; 2-step codes on your watch; one-tap password change; travel mode; automatic backups to Mailflare Drive or a folder |
+| 0.11.1 | Opens straight to the fingerprint prompt when you used it last time; backups to a WebDAV server too |
+| 0.11.0 | Works offline; breach alerts; 2-step codes on your watch; one-tap password change; travel mode; automatic backups |
 | 0.10.1 | The main screen is called Vault instead of Home |
 | 0.10.0 | Archive items; client certificates (mutual TLS) for self-hosted servers |
 | 0.9.0 | Credential Exchange with other password managers; encrypted, password-protected and CSV exports; identity autofill; fallback autofill; Quick Settings tiles |

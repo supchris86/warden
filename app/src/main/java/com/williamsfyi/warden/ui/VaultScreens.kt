@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Clear
@@ -702,6 +703,15 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
                         if (bio) { warden.disableBiometric(); bio = false } else enableBio()
                     } }
                     Switch(bio, { on -> if (on) enableBio() else { warden.disableBiometric(); bio = false } }, Modifier.padding(end = 16.dp))
+                }
+                if (bio) {
+                    var auto by remember { mutableStateOf(warden.autoBiometric) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SettingRow("Ask for fingerprint right away",
+                            if (auto) "When you used it last time, Warden opens straight to the fingerprint or face prompt" else "Off: tap Unlock with biometrics on the lock screen",
+                            Icons.Rounded.TouchApp) { auto = !auto; warden.autoBiometric = auto } }
+                        Switch(auto, { auto = it; warden.autoBiometric = it }, Modifier.padding(end = 16.dp))
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { SettingRow("Unlock with PIN", if (pinOn) "On" else "Off", Icons.Rounded.Pin) { if (pinOn) { warden.disablePin(); pinOn = false } else pinDialog = true } }

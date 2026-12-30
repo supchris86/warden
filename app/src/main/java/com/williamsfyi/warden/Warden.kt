@@ -342,6 +342,7 @@ class Warden(private val context: Context) {
             }
             if (userKey == null) { _screen.value = cur.copy(busy = false, error = "Wrong master password"); return@launch }
             val cached = store.read(SYNC)?.let { runCatching { VaultReader.parse(String(it)) }.getOrNull() }
+            lastUnlockMethod = "password"
             if (cached != null) openVault(userKey, cached, prefs.getLong(mine("lastSync"), 0)) else openVault(userKey, JSONObject(), 0)
             sync()
         }
@@ -895,7 +896,7 @@ class Warden(private val context: Context) {
                 _screen.value = cur.copy(busy = false, error = "Your account key changed. Unlock with your master password.")
                 return@launch
             }
-            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong(mine("lastSync"), 0) else 0)
+            lastUnlockMethod = "pin"; openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong(mine("lastSync"), 0) else 0)
             sync()
         }
     }
@@ -903,6 +904,19 @@ class Warden(private val context: Context) {
     // ----- biometric unlock -----
 
     val biometricEnabled: Boolean get() = Biometric.isEnabled(context)
+
+    /** How this account was last unlocked: "biometric", "pin" or "password" (null before the first time). */
+    var lastUnlockMethod: String?
+        get() = prefs.getString(mine("last-unlock"), null)
+        set(v) { prefs.edit().putString(mine("last-unlock"), v).apply() }
+
+    /** Settings → Security: open the fingerprint prompt by itself when the fingerprint was used last time. */
+    var autoBiometric: Boolean
+        get() = prefs.getBoolean("auto-biometric", true)
+        set(v) { prefs.edit().putBoolean("auto-biometric", v).apply() }
+
+    /** The lock screen opens straight to the fingerprint (or face) prompt. */
+    val opensWithBiometric: Boolean get() = autoBiometric && biometricEnabled && (lastUnlockMethod ?: "biometric") == "biometric"
 
     /** Wraps the open account key with the biometric key, after the person confirms with a fingerprint or face. */
     fun enableBiometric(cipher: javax.crypto.Cipher): Boolean {
@@ -927,7 +941,7 @@ class Warden(private val context: Context) {
                 _screen.value = cur.copy(error = "Your account key changed. Unlock with your master password.")
                 return@launch
             }
-            openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong(mine("lastSync"), 0) else 0)
+            lastUnlockMethod = "biometric"; openVault(userKey, cached ?: JSONObject(), if (cached != null) prefs.getLong(mine("lastSync"), 0) else 0)
             sync()
         }
     }

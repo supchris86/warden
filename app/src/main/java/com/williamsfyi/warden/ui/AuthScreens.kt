@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -243,13 +244,26 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
     val activity = context as? androidx.fragment.app.FragmentActivity
     // Keyed by the account: switching accounts starts this screen over with that account's unlock methods.
     var bio by remember(s.email, s.server) { mutableStateOf(warden.biometricEnabled) }
-    var usePin by remember(s.email, s.server) { mutableStateOf(warden.pinEnabled) }
+    var usePin by remember(s.email, s.server) { mutableStateOf(warden.pinEnabled && warden.lastUnlockMethod != "password") }
     var pinCode by remember(s.email, s.server) { mutableStateOf("") }
     var switching by remember { mutableStateOf(false) }
     val many = warden.accounts().size > 1
-    // Ask for a fingerprint or face straight away when biometric unlock is on.
-    androidx.compose.runtime.LaunchedEffect(s.email, s.server) {
-        if (bio && activity != null && s.error == null) bio = BiometricPrompts.unlock(activity, warden)
+    // Fingerprint (or face) last time: ask for it straight away, each time Warden comes back to the screen, not only
+    // when the lock screen first appears (Warden often locks while it's in the background, when no prompt can show).
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var due by remember(s.email, s.server) { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) due = true }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val life by owner.lifecycle.currentStateFlow.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(life, due, s.email, s.server) {
+        if (life == androidx.lifecycle.Lifecycle.State.RESUMED && due && bio && activity != null && s.error == null && warden.opensWithBiometric) {
+            due = false
+            kotlinx.coroutines.delay(120)
+            bio = BiometricPrompts.unlock(activity, warden)
+        }
     }
     AuthFrame {
         Spacer(Modifier.height(56.dp))

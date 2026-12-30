@@ -90,4 +90,11 @@ class ProtectionTest {
         val again = Export.protectedKey("backup pass!", out.getString("salt"), out.getInt("kdfIterations"))
         assertEquals("{\"items\":[]}", WardenCrypto.decryptString(out.getString("data"), again))
     }
+
+    @Test fun webDavFolderAddresses() {
+        assertEquals("https://cloud.example.com/remote.php/dav/files/me/Warden%20backups/",
+            com.williamsfyi.warden.backup.WebDav.normalise("https://cloud.example.com/remote.php/dav/files/me/Warden backups"))
+        assertEquals("https://nas.local/backups/", com.williamsfyi.warden.backup.WebDav.normalise("nas.local/backups/"))
+        assertEquals("https://x.example/a%20b/", com.williamsfyi.warden.backup.WebDav.normalise("https://x.example/a%20b"))
+    }
 }
