@@ -98,6 +98,7 @@ async function fromClient(user, j) {
 async function vaultServer(q, r) {
   const text = await body(q), path = new URL(q.url, 'http://x').pathname;
   const send = (status, j) => { r.writeHead(status, { 'Content-Type': 'application/json' }); r.end(j === undefined ? '' : JSON.stringify(j)); };
+  if (path.startsWith('/icons/')) return send(404); // website icons, not vault requests: not counted
   server.log.push(`${q.method} ${path}`);
   const snapshot = path === '/api/sync' && users.get(JSON.parse(Buffer.from((q.headers.authorization || '').split('.')[1] || 'e30', 'base64url')).sub);
   const synced = snapshot && { profile: { id: snapshot.email, email: snapshot.email, privateKey: snapshot.privateKey, organizations: snapshot.orgs }, ciphers: structuredClone([...snapshot.ciphers.values()]), domains: snapshot.domains,
@@ -603,7 +604,7 @@ test('add a second vault with two-step login', async () => {
   await shows(p, '70 logins, first 50 shown');
   await p.eval(() => { const q = document.getElementById('search'); q.value = 'onerror'; q.dispatchEvent(new Event('input')); });
   await shows(p, '<img src=x onerror=alert(1)>');
-  assert.equal(await has(p, 'img:not(.mark)'), false, 'names are text, never HTML');
+  assert.equal(await has(p, 'img:not(.mark):not(.favicon)'), false, 'names are text, never HTML');
   await renameVault(p, 1, 'Work');
   await p.close();
 });
@@ -2277,7 +2278,7 @@ test('edit: a login changed elsewhere is not overwritten and says what to do', a
 
 test('add, generate, delete', async () => {
   const p = await popupTab();
-  await button(p, 'new');
+  await button(p, 'Add');
   await form(p, { Vault: await p.eval(() => [...document.querySelector('select').options].find((o) => o.textContent === 'Home').value), Name: 'Fresh', Username: 'fresh', URLs: 'fresh.example' });
   await button(p, 'Gen');
   await button(p, 'Save');
@@ -2300,9 +2301,9 @@ test('copy: repeated clicks, and re-prompt logins hide their password and TOTP c
   await search('viewer');
   await p.eval(() => { const x = [...document.querySelectorAll('button')].find((e) => e.textContent === 'user'); x.click(); setTimeout(() => x.click(), 200); });
   await sleep(1500);
-  assert.match(await text(p), /user/, 'the label comes back');
+  assert.ok(await p.eval(() => [...document.querySelectorAll('button')].some((e) => e.textContent === 'user')), 'the label comes back'); // in the copy menu
   await search('hidden-user');
-  assert.ok(!/\bpass\b/.test(await text(p)));
+  assert.ok(!(await p.eval(() => [...document.querySelectorAll('button')].some((e) => e.textContent === 'pass'))), 'no Copy password where the organization hides it');
   await search('careful');
   await sleep(50);
   assert.ok(!/\d{6}/.test(await text(p)), `no code without the master password: ${await text(p)}`);
@@ -2363,7 +2364,7 @@ test('sync: another window\'s save survives it, and it leaves an open form alone
   await form(q, { Username: 'gamer4' });
   await button(q, 'Save');
   await shows(q, 'gamer4');
-  await button(p, 'new');
+  await button(p, 'Add');
   await form(p, { Name: 'half typed' });
   holding = false;
   release();
@@ -2382,7 +2383,7 @@ test('sync: a failure while a form is open shows once the list is back', async (
   server.delay = (path) => path === '/api/sync' && held;
   server.fail = (path) => path === '/api/sync' && { status: 500, body: { message: 'server is down' } };
   await button(p, 'sync');
-  await button(p, 'new');
+  await button(p, 'Add');
   release();
   await sleep(300);
   Object.assign(server, { delay: null, fail: null });
@@ -2449,11 +2450,11 @@ test('an account without a private key can add and edit; a save the list cannot 
   work.privateKey = ben.privateKey = null;
   await button(p, 'sync');
   await until('the sync', async () => Object.entries(await storage(p, 'local')).filter(([k]) => k.endsWith(':profile')).every(([, v]) => v.privateKey === null));
-  await button(p, 'new');
+  await button(p, 'Add');
   await form(p, { Name: 'Keyless', Username: 'keyless', Password: 'x' });
   await button(p, 'Save');
   await until('the list', () => has(p, '#search'));
-  await button(p, 'new');
+  await button(p, 'Add');
   await form(p, { Name: 'Unlisted', Username: 'unlisted', Password: 'x' });
   await p.eval(() => { const set = chrome.storage.local.set; chrome.storage.local.set = (v) => (Object.keys(v).some((k) => k.includes(':c:')) ? Promise.reject(new Error('disk full')) : set.call(chrome.storage.local, v)); });
   await button(p, 'Save');
@@ -2562,9 +2563,11 @@ test('a re-prompt login whose code cannot be made says so', async () => {
 test('vaults: rename, reorder, theme', async () => {
   const p = await popupTab();
   const dark = await p.eval(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  await button(p, 'Settings'); // Appearance is on the Settings tab
   await button(p, dark ? 'Light' : 'Dark');
   assert.equal(await p.eval(() => document.documentElement.dataset.theme), dark ? 'light' : 'dark');
   await button(p, dark ? 'Dark' : 'Light');
+  await button(p, 'Vault');
   await button(p, 'Vaults (2)');
   await p.eval(() => { const i = document.querySelector('.row input'); i.value = 'Casa'; i.dispatchEvent(new Event('change')); });
   await until('the new label', async () => (await storage(p, 'local')).accounts[0].label === 'Casa');
@@ -2789,7 +2792,7 @@ test('an account upgraded to V2 encryption elsewhere: says so and saves nothing 
   const p = await popupTab(), old = [work.privateKey, ben.privateKey], count = work.ciphers.size + ben.ciphers.size;
   work.privateKey = ben.privateKey = '7.AAAA';
   try {
-    await button(p, 'new'); // before any sync could tell
+    await button(p, 'Add'); // before any sync could tell
     await form(p, { Name: 'Lost', Username: 'x', Password: 'y' });
     await button(p, 'Save');
     await shows(p, 'encryption key was changed in another app. Log in again');
@@ -2832,7 +2835,7 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   await reload(p);
   const asked = server.log.length;
   await until('the list', () => has(p, '#search'));
-  await button(p, 'new');
+  await button(p, 'Add');
   await p.eval((v) => { const s = document.querySelector('select'); s.value = v; s.dispatchEvent(new Event('change')); }, id);
   await form(p, { Name: 'Twice', Password: 'x' });
   await button(p, 'Save');
@@ -2840,10 +2843,11 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   assert.ok(!server.log.slice(asked).includes('POST /api/ciphers'));
   // the window opened before that no longer shows the old list, and keeps the new key, not its old one
   await until('the old list to go', async () => !(await text(q)).includes('UPGRADED') && !(await text(q)).includes('Upgraded'));
-  await q.eval(() => document.querySelector('input[type=checkbox]').click());
+  await button(q, 'Settings'); // Never lock is on the Settings tab
+  await q.eval(() => document.getElementById('never-lock').click());
   await until('the kept key', async () => (await stored()).persistKey);
   assert.equal((await stored()).persistKey, bw.b64(next.key));
-  await q.eval(() => document.querySelector('input[type=checkbox]').click());
+  await q.eval(() => document.getElementById('never-lock').click());
   await until('no kept key', async () => !(await stored()).persistKey);
   await q.close();
   server.fail = null;
@@ -3147,7 +3151,7 @@ test('lock closes everything; one password opens the vaults it fits', async () =
 
 test('Never lock survives a browser restart; without it the vaults are locked', async () => {
   let p = await popupTab();
-  await p.eval(() => document.querySelector('footer input').click());
+  await button(p, 'Settings'); await p.eval(() => document.getElementById('never-lock').click());
   await until('the kept keys', async () => (await storage(p, 'local')).accounts.every((a) => a.persistKey));
   await sleep(500);
   await b.quit();
@@ -3157,7 +3161,7 @@ test('Never lock survives a browser restart; without it the vaults are locked', 
   await s.close();
   p = await popupTab();
   await shows(p, 'logins');
-  await p.eval(() => document.querySelector('footer input').click());
+  await button(p, 'Settings'); await p.eval(() => document.getElementById('never-lock').click());
   await until('the keys to go', async () => (await storage(p, 'local')).accounts.every((a) => !a.persistKey));
   await sleep(500);
   await b.quit();
@@ -3172,7 +3176,7 @@ test('Never lock survives a browser restart; without it the vaults are locked', 
 
 test('removing a vault keeps you on the vault list and leaves nothing behind', async () => {
   const p = await popupTab();
-  await p.eval(() => [...document.querySelectorAll('footer .link')].at(-1).click());
+  await p.eval(() => document.querySelector('button.me').click()); // your vaults, from the account button
   const { accounts } = await storage(p, 'local');
   const casa = accounts.findIndex((a) => a.label === 'Casa');
   await button(p, 'Remove', casa);
@@ -3426,9 +3430,17 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await button(p, 'sync');
     await sleep(1500);
     await p.eval(() => { const q = document.getElementById('search'); q.value = 'alex@'; q.dispatchEvent(new Event('input')); });
-    await shows(p, 'Spotify');
+    await p.eval(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); });
     await sleep(400);
     await p.shot(`${D}/popup-${theme}.png`);
+    if (theme === 'dark') {
+      await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.title === 'Copy').click());
+      await sleep(200);
+      await p.shot(`${D}/popup-menu.png`);
+      await button(p, 'Settings'); await sleep(300); await p.shot(`${D}/popup-settings.png`);
+      await button(p, 'Generator'); await sleep(400); await p.shot(`${D}/popup-generator.png`);
+      await button(p, 'Vault');
+    }
     await writeFile(`${D}/popup-${theme}.json`, JSON.stringify(await box(p, 'body')));
     await p.close();
   }

@@ -26,13 +26,13 @@ function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (v != null && v !== false) el[k] = v;
+    else if (v != null && v !== false) { if (k.includes('-')) el.setAttribute(k, v === true ? '' : String(v)); else el[k] = v; } // data-*, aria-*: attributes
   }
   el.append(...present(kids));
   return el;
 }
 const present = (kids) => kids.flat().filter((k) => k != null && k !== false && k !== '' && k !== 0); // `n && node` children
-const render = (...kids) => app.replaceChildren(...present(kids)); // which would print the others as "false" or "null"
+const render = (...kids) => { app.className = ''; app.replaceChildren(...present(kids)); }; // which would print the others as "false" or "null"
 const field = (label, el) => h('label', {}, label, el);
 const brandMark = () => h('img', { className: 'mark', src: 'icons/48.png', alt: '' });
 const title = (text) => h('h1', {}, h('span', {}, brandMark(), text), themeButton());
@@ -866,8 +866,41 @@ function totpButton(item) {
 }
 setInterval(() => document.querySelectorAll('.totp').forEach((b) => b.textContent !== 'Copied' && b._tick?.()), 1000);
 
-// Layout: top bar (brand + text actions), full-width search, a line saying what the list shows, then logins grouped
-// under their name with the username leading each row. Fill is the only boxed button; the autofill pick is solid.
+// The Vault screen, laid out like Bitwarden's popup in Warden's own look: a large title with Add, the full vault, Lock
+// and your account; search with Sync; "Autofill suggestions" for the page and "All items", one card per login with its
+// website's icon, Fill, open, copy and more; and tabs along the bottom (Vault, Generator, Send, Settings).
+// Icon buttons keep their old words as hidden text (user, pass, edit, sync…), which the tests and screen readers use.
+const icon = (name) => h('span', { className: `i i-${name}`, 'aria-hidden': 'true' });
+const iconBtn = (name, label, word, onclick, extra = {}) => h('button', { type: 'button', className: 'ib', title: label, 'aria-label': label, onclick, ...extra }, icon(name), h('span', { className: 'sr' }, word));
+const initials = (a) => (a?.label || a?.email || '?').replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+const siteIcon = (i) => {
+  const box = h('span', { className: 'site' }), a = acct(i.a);
+  const host = (() => { for (const u of i.uris || []) { try { const x = new URL(/^[a-z][\w+.-]*:\/\//i.test(u) ? u : `https://${u}`); if (/^https?:$/.test(x.protocol)) return x.hostname; } catch {} } return ''; })();
+  const letter = () => box.replaceChildren(avatar(i.name || host));
+  if (host && a) {
+    const base = /^https:\/\/vault\.bitwarden\.(com|eu)$/.test(a.server) ? 'https://icons.bitwarden.net' : `${a.server.replace(/\/$/, '')}/icons`;
+    const img = h('img', { className: 'favicon', src: `${base}/${host}/icon.png`, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' });
+    img.onerror = letter;
+    box.append(img);
+  } else letter();
+  return box;
+};
+const launchable = (i) => (i.uris || []).map((u) => (/^https?:\/\//i.test(u) ? u : /^[\w-]+(\.[\w-]+)+/.test(u) ? `https://${u}` : null)).find(Boolean);
+let openMenu = null; // the card menu that's open
+const closeMenus = () => { if (openMenu) openMenu.hidden = true; openMenu = null; };
+const menuItem = (label, word, onclick) => h('button', { type: 'button', className: 'mi', 'data-label': label, 'aria-label': label, onclick: (e) => { closeMenus(); onclick(e); } }, word);
+const toggleMenu = (m) => (e) => { e.stopPropagation(); const was = !m.hidden; closeMenus(); if (!was) { m.hidden = false; openMenu = m; } };
+if (globalThis.document?.addEventListener) document.addEventListener('click', closeMenus);
+
+/** The bottom tabs, on the Vault, Generator and Settings screens. */
+function tabs(on) {
+  const t = (name, label, go) => h('button', { type: 'button', className: `tab${on === label ? ' on' : ''}`, 'aria-current': on === label ? 'page' : null, onclick: go }, icon(name), h('span', {}, label));
+  return h('nav', { className: 'tabs' }, t('vault', 'Vault', vaultView), t('gen', 'Generator', generatorView),
+    t('send', 'Send', () => { chrome.runtime.sendMessage({ wardenOpen: 'view=send' }).catch(() => {}); if (!mode) window.close(); }), t('gear', 'Settings', settingsView));
+}
+/** A tabbed screen fills the popup: header and tabs stay put, the middle scrolls. */
+const renderTabbed = (...kids) => { render(...kids); app.className = 'tabbed'; };
+
 function vaultView() {
   if (mode === 'save' && !sv) return closeSave();
   if (pk) return passkeyView();
@@ -875,30 +908,41 @@ function vaultView() {
   const multi = accounts.length > 1;
   let top, here = []; // top: the login autofill uses (first of the site's logins); Enter fills it
   const q = h('input', {
-    id: 'search', type: 'search', placeholder: 'Search all logins', value: query,
+    id: 'search', type: 'search', placeholder: 'Search', value: query, 'aria-label': 'Search logins',
     oninput: () => ((query = q.value), draw()),
     onkeydown: (e) => e.key === 'Enter' && top && fill(top),
   });
   const context = h('p', { className: 'context' });
   const list = h('div', { className: 'list' });
   const quiet = (text, title, onclick) => h('button', { className: 'quiet', title, onclick }, text);
-  const row = (i) => h('div', { className: 'row' },
-    h('div', { className: 'info' },
-      h('b', { title: i.username }, i.username || '(no username)'),
-      (i.totp || i.passkeys || i.note) && h('small', {}, i.totp && totpButton(i), i.passkeys && h('span', {}, 'passkey'),
-        i.note && h('button', { className: 'quiet tag', title: 'Has a note: open it', onclick: () => openEdit(i).catch((e) => status(e.message)) }, 'note'))),
-    h('div', { className: 'actions' },
-      here.includes(i) && h('button', { className: i === top ? 'primary' : '', title: i === top ? 'Fill (Enter)' : 'Fill', onclick: () => fill(i) }, 'Fill'),
-      canSaveSite(i) && h('button', { title: `Fill, and save ${host} to this login so it's offered here next time`, onclick: () => fillAndSave(i).catch((e) => status(e.message)) }, 'Fill & save'),
-      i.username && quiet('user', 'Copy username', (e) => copy(e.target, i.username)),
-      i.password && i.viewPassword !== false && quiet('pass', 'Copy password',
-        (e) => (i.reprompt ? repromptView(i, (now) => copy(e.target, now.password).then(() => status('Password copied'))) : copy(e.target, i.password))),
-      quiet('edit', 'Edit', () => openEdit(i).catch((e) => status(e.message)))));
+  const card = (i) => {
+    const menu = h('div', { className: 'pop', hidden: true, onclick: (e) => e.stopPropagation() },
+      menuItem('Edit', 'edit', () => openEdit(i).catch((e) => status(e.message))),
+      i.note && menuItem('Open the note', 'note', () => openEdit(i).catch((e) => status(e.message))),
+      canSaveSite(i) && !here.includes(i) && menuItem(`Fill, and save ${host} to it`, 'Fill & save', () => fillAndSave(i).catch((e) => status(e.message))));
+    const copyMenu = h('div', { className: 'pop', hidden: true, onclick: (e) => e.stopPropagation() },
+      i.username && menuItem('Copy username', 'user', (e) => copy(e.target, i.username).then(() => status('Username copied'))),
+      i.password && i.viewPassword !== false && menuItem('Copy password', 'pass',
+        (e) => (i.reprompt ? repromptView(i, (now) => copy(e.target, now.password).then(() => status('Password copied'))) : copy(e.target, i.password).then(() => status('Password copied')))));
+    const site = launchable(i);
+    return h('div', { className: `row card${i === top ? ' top' : ''}` },
+      siteIcon(i),
+      h('div', { className: 'info' },
+        h('b', { title: i.name }, i.name || '(no name)'),
+        h('small', {}, h('span', { className: 'who' }, i.username || (i.passkeys ? 'Passkey' : '(no username)')), multi && vaultTag(i.a), i.totp && totpButton(i), i.passkeys && i.username && h('span', { className: 'tag' }, 'passkey'))),
+      h('div', { className: 'actions' },
+        here.includes(i) && h('button', { className: i === top ? 'fill primary' : 'fill', title: i === top ? 'Fill (Enter)' : 'Fill', onclick: () => fill(i) }, 'Fill'),
+        !here.includes(i) && site && iconBtn('open', 'Open the website', 'open', () => { chrome.tabs.create({ url: site }); window.close(); }),
+        copyMenu.children.length && h('span', { className: 'anchor' }, iconBtn('copy', 'Copy', 'copy', toggleMenu(copyMenu)), copyMenu),
+        h('span', { className: 'anchor' }, iconBtn('more', 'More', 'more', toggleMenu(menu)), menu)));
+  };
+  const section = (title, count, sub, rows) => h('section', { className: 'sect' }, h('h2', {}, h('span', {}, title), h('span', { className: 'count' }, String(count))), sub, ...rows);
   const draw = () => {
+    closeMenus();
     const s = q.value.trim().toLowerCase();
     here = pageUrl ? bw.forSite(vault, pageUrl, (i) => equiv.get(i.a), rank, st.used) : [];
     const scoped = here.length > 0 && !wide; // a site with logins: search those first, the whole vault on request
-    q.placeholder = scoped ? `Search logins for ${host}` : 'Search all logins';
+    q.placeholder = scoped ? `Search ${host}` : 'Search';
     const items = s
       ? (scoped ? here : vault).filter((i) => `${i.name} ${i.username} ${i.uris.join(' ')}`.toLowerCase().includes(s))
       : host ? here : vault;
@@ -906,35 +950,85 @@ function vaultView() {
     const shown = items.slice(0, 50);
     const n = `${items.length} login${items.length === 1 ? '' : 's'}`;
     context.replaceChildren(s ? `${items.length ? n : 'No logins'}${scoped ? ` for ${host}` : ''} matching “${q.value.trim()}”${items.length > 50 ? ', first 50 shown' : ''}`
-      : host ? (items.length ? `${n} for ${host}` : `No logins for ${host}. Type to search.`)
+      : host ? (items.length ? `${n} for ${host}` : `No logins for ${host}. Search to fill one from your vault.`)
       : `${n}${items.length > 50 ? ', first 50 shown' : ''}`,
     s && scoped ? quiet('search whole vault', 'Search all logins, not just this site\'s', () => ((wide = true), draw(), q.focus())) : '');
-    const mixed = new Set(shown.map((i) => i.a)).size > 1; // vault names only when they tell rows apart
     const out = [];
-    let group;
-    for (const i of shown) {
-      const g = mixed ? `${i.name}\n${i.a}` : i.name; // same name in two vaults: two groups
-      if (g !== group) out.push(h('div', { className: 'group' }, avatar(i.name), h('span', { className: 'name' }, i.name || '(no name)'), mixed && vaultTag(i.a)));
-      group = g;
-      out.push(row(i));
-    }
+    if (s) out.push(section('Results', items.length, context, shown.map(card)));
+    else if (host) {
+      out.push(section('Autofill suggestions', items.length, context, shown.map(card)));
+      const rest = vault.filter((i) => !here.includes(i));
+      out.push(section('All items', vault.length, rest.length > 50 ? h('p', { className: 'context' }, 'First 50 shown: search to find the rest') : '', rest.slice(0, 50).map(card)));
+    } else out.push(section('All items', items.length, context, shown.map(card)));
     list.replaceChildren(...out);
   };
   const last = Math.min(...unlocked().map((a) => a.lastSync || 0));
   const ago = last ? Math.round((Date.now() - last) / 60e3) : null;
+  const syncWord = h('span', { className: 'sr' }, syncing ? 'syncing…' : 'sync');
   const syncBtn = h('button', {
-    id: 'sync', className: 'quiet', disabled: syncing, title: `Sync now (Ctrl+S)${ago == null ? '' : ` · last synced ${ago < 1 ? 'just now' : ago < 120 ? `${ago} min ago` : `${Math.round(ago / 60)} h ago`}`}`,
+    id: 'sync', type: 'button', className: `ib${syncing ? ' spin' : ''}`, disabled: syncing, 'aria-label': 'Sync now',
+    title: `Sync now (Ctrl+S)${ago == null ? '' : ` · last synced ${ago < 1 ? 'just now' : ago < 120 ? `${ago} min ago` : `${Math.round(ago / 60)} h ago`}`}`,
     onclick: async () => {
       syncing = true;
-      syncBtn.textContent = 'syncing…';
+      syncWord.textContent = 'syncing…';
+      syncBtn.className = 'ib spin';
       await run(syncBtn, document.getElementById('status'), syncAll);
       syncing = false;
       const b = document.getElementById('sync'); // the list may have been drawn again since
-      if (b) (b.textContent = 'sync', b.disabled = false);
+      if (b) { b.lastChild.textContent = 'sync'; b.disabled = false; b.className = 'ib'; }
     },
-  }, syncing ? 'syncing…' : 'sync');
+  }, icon('sync'), syncWord);
+  const stillLocked = locked().length;
+  const me = acct(unlocked()[0]?.id) || accounts[0];
+  renderTabbed(
+    h('header', { className: 'head' },
+      h('div', { className: 'titlebar' }, h('h1', {}, 'Vault'),
+        h('div', { className: 'tools' },
+          h('button', { type: 'button', className: 'primary add', title: 'Add a login', onclick: () => editView(null) }, icon('plus'), 'Add'),
+          iconBtn('popout', 'Open the full vault in a tab: every item type, tools and settings', 'vault', openVault),
+          iconBtn('lock', 'Lock all vaults', 'lock', lockAll),
+          h('button', { type: 'button', className: 'me', 'data-initials': initials(me), title: multi ? `Your vaults (${accounts.length})` : 'Your vault', 'aria-label': multi ? `Your vaults (${accounts.length})` : 'Your vault', onclick: accountsView },
+            h('span', { className: 'sr' }, multi ? `Vaults (${accounts.length})` : 'Vaults')))),
+      h('div', { className: 'searchrow' }, q, syncBtn),
+      stillLocked > 0 && h('div', { className: 'lockednote' }, icon('lock'), h('span', {}, `${stillLocked === 1 ? 'A vault is' : `${stillLocked} vaults are`} locked`), h('button', { className: 'link', onclick: unlockView }, `${stillLocked} locked`))),
+    h('main', { className: 'scroll' }, list, h('p', { id: 'status', className: 'err' })),
+    tabs('Vault'));
+  draw();
+  if (notice) status(notice), notice = '';
+  q.focus();
+}
+
+/** A quick password generator; the full one (memorable, PIN, usernames, history) is in the vault tab. */
+async function generatorView() {
+  const T = await import('./tools.js').catch(() => null);
+  const o = { length: 20, upper: true, lower: true, digits: true, symbols: true, avoidAmbiguous: true, minDigits: 1, minSymbols: 1 };
+  const out = h('div', { className: 'genout' }), meter = h('div', { className: 'meter' }, h('i'));
+  const lenLabel = h('span', {});
+  let value = '';
+  const make = () => {
+    value = T ? T.password(o) : genPassword();
+    out.replaceChildren(...[...value].map((c) => (/\d/.test(c) ? h('span', { className: 'd' }, c) : /[^A-Za-z0-9]/.test(c) ? h('span', { className: 's' }, c) : c)));
+    lenLabel.textContent = `Length ${o.length}`;
+    if (T) meter.firstChild.style.width = `${Math.min(100, T.passwordBits(o) / 1.2)}%`;
+  };
+  const len = h('input', { type: 'range', min: 8, max: 64, value: o.length, oninput: () => { o.length = Number(len.value); make(); } });
+  const opt = (k, l) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: o[k], onchange: (e) => { o[k] = e.target.checked; make(); } }), l);
+  const copyBtn = h('button', { type: 'button', className: 'primary', onclick: () => copy(copyBtn, value).then(() => status('Password copied')).catch(() => status('Couldn\'t copy')) }, 'Copy');
+  make();
+  renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Generator'))),
+    h('main', { className: 'scroll' },
+      h('div', { className: 'panel' }, out, meter, h('div', { className: 'inline' }, copyBtn, h('button', { type: 'button', onclick: make }, icon('sync'), 'Another'))),
+      h('div', { className: 'panel' }, h('label', { className: 'slider' }, lenLabel, len), opt('upper', 'A–Z'), opt('lower', 'a–z'), opt('digits', '0–9'), opt('symbols', '!@#$%^&*')),
+      h('button', { type: 'button', className: 'link', onclick: () => { chrome.runtime.sendMessage({ wardenOpen: 'view=generator' }).catch(() => {}); window.close(); } }, 'Memorable passwords, PINs and usernames are in the full vault'),
+      h('p', { id: 'status', className: 'err' })),
+    tabs('Generator'));
+}
+
+/** Settings in the popup: your vaults, Never lock, theme, lock, cards and addresses, and the full vault's settings. */
+function settingsView() {
+  const multi = accounts.length > 1;
   const neverLock = h('input', {
-    type: 'checkbox', checked: !!st.neverLock,
+    id: 'never-lock', type: 'checkbox', checked: !!st.neverLock,
     onchange: async () => {
       await withStateLock(async () => {
         const latest = normalizedAccounts((await local.get('accounts')).accounts);
@@ -950,21 +1044,26 @@ function vaultView() {
       });
     },
   });
-  const stillLocked = locked().length;
+  const item = (name, label, sub, right, onclick) => h(onclick ? 'button' : 'div', { type: onclick ? 'button' : null, className: 'setting', onclick }, h('span', { className: 'sicon' }, icon(name)),
+    h('span', { className: 'stext' }, h('b', {}, label), sub && h('small', {}, sub)), right || (onclick ? h('span', { className: 'chev' }, '›') : ''));
   const theme = themeButton();
-  render(
-    h('div', { className: 'bar' }, h('span', { className: 'brand' }, brandMark(), 'Warden'),
-      h('nav', {}, quiet('vault', 'Open the full vault in a tab: every item type, tools and settings', openVault), quiet('new', 'Add login', () => editView(null)), syncBtn, quiet('lock', 'Lock all vaults', lockAll), theme)),
-    h('header', {}, q), context, list, h('p', { id: 'status', className: 'err' }),
-    h('footer', {},
-      h('label', { className: 'check', title: 'Keeps the vault keys on this computer so the vaults stay open after a browser restart. Anyone with access to this browser profile can then open them.' }, neverLock, 'Never lock'),
-      h('span', {},
-        stillLocked > 0 && h('button', { className: 'link', onclick: unlockView }, `${stillLocked} locked`),
-        tab?.id && /^https?:/i.test(pageUrl || '') && h('button', { className: 'link', title: 'Fill a card or an address into this page', onclick: () => formsView().catch((e) => status(e.message)) }, 'Cards & addresses'),
-        h('button', { className: 'link', onclick: accountsView }, multi ? `Vaults (${accounts.length})` : 'Vaults'))));
-  draw();
-  if (notice) status(notice), notice = '';
-  q.focus();
+  renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Settings'))),
+    h('main', { className: 'scroll' },
+      h('div', { className: 'sgroup' },
+        item('users', multi ? `Vaults (${accounts.length})` : 'Vaults', 'Add, rename, reorder or remove', null, accountsView),
+        locked().length ? item('lock', `${locked().length} locked`, 'Unlock with your master password or PIN', null, unlockView) : ''),
+      h('div', { className: 'sgroup' },
+        h('label', { className: 'setting' }, h('span', { className: 'sicon' }, icon('key')), h('span', { className: 'stext' }, h('b', {}, 'Never lock'),
+          h('small', {}, 'Keeps the vault keys on this computer after a browser restart. Anyone with this browser profile can then open them.')), neverLock),
+        item('moon', 'Appearance', 'Follows your system until you pick one', theme),
+        item('lock', 'Lock now', '', null, lockAll)),
+      h('div', { className: 'sgroup' },
+        tab?.id && /^https?:/i.test(pageUrl || '') ? item('card', 'Cards & addresses', `Fill a card or an address into ${host}`, null, () => formsView().catch((e) => status(e.message))) : '',
+        item('popout', 'Open the full vault', 'Every item type, Watchtower, import and export', null, openVault),
+        item('gear', 'More settings', 'PIN, Windows Hello, auto-lock, backups, travel mode', null, () => { chrome.runtime.sendMessage({ wardenOpen: 'view=settings' }).catch(() => {}); window.close(); })),
+      h('p', { className: 'context center' }, `Warden for Brave ${chrome.runtime.getManifest?.().version || ''}`),
+      h('p', { id: 'status', className: 'err' })),
+    tabs('Settings'));
 }
 
 // Cards and identities from the full vault's copy (decrypted here, only while open), filled into the page's form.

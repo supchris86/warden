@@ -19,7 +19,11 @@ browser tab: every item type, the tools and the settings.
   <img src="screenshots/generator.png" width="420" alt="The generator: passwords, memorable passwords, PINs and usernames">
 </p>
 <p>
-  <img src="screenshots/popup-dark.png" width="260" alt="The toolbar popup in dark mode">
+  <img src="screenshots/popup-dark.png" width="260" alt="The popup's Vault screen in dark mode">
+  <img src="screenshots/popup-menu.png" width="260" alt="A login card's copy menu">
+  <img src="screenshots/popup-settings.png" width="260" alt="The popup's Settings tab">
+</p>
+<p>
   <img src="screenshots/menu.png" width="260" alt="Warden's login menu under a username field">
   <img src="screenshots/save.png" width="300" alt="Warden offering to save a login">
 </p>
@@ -39,6 +43,12 @@ browser tab: every item type, the tools and the settings.
 - [Credits](#credits)
 
 ## The toolbar popup
+
+The popup's Vault screen is laid out like Bitwarden's, in Warden's own look: a large **Vault** title with **Add**, the
+full vault, **Lock** and your account (its initials); search with **Sync**; **Autofill suggestions** for the page you're on
+and **All items**, one card per login with its website's icon, **Fill**, open, copy (username or password) and more (edit,
+Fill & save, note). Tabs along the bottom: **Vault**, **Generator** (a quick password generator), **Send** (opens Send in the
+vault tab) and **Settings** (your vaults, Never lock, appearance, lock, Cards & addresses, the full vault's settings).
 
 <p>
   <img src="screenshots/login-dark.png" width="260" alt="Signing in: email, Remember email, Continue, and the Accessing menu for the server">
@@ -200,6 +210,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.3.0 | The popup's Vault screen redesigned: large title with Add, full vault, Lock and your account; search with Sync; Autofill suggestions and All items as cards with website icons and copy and more menus; Vault, Generator, Send and Settings tabs |
 | 0.2.3 | Sign-in has no label box: a new vault is named after its email (rename it in Vaults) |
 | 0.2.2 | A two-step sign-in screen: email first (Remember email, and an Accessing: menu for bitwarden.com, bitwarden.eu or self-hosted), then the master password |
 | 0.2.1 | Fill & save: fill a login found by search and save the site to it; Add <site> in the edit form |
