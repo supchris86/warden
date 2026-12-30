@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -282,4 +284,36 @@ fun ShareItemDialog(warden: Warden, item: VaultItem, onDismiss: () -> Unit) {
             }) { Text(if (busy) "Making link…" else "Make link") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } })
+}
+
+/** The text guests' phones read from a Wi-Fi QR code: WIFI:T:WPA;S:name;P:password;; with special characters escaped. */
+internal fun wifiQrText(item: VaultItem): String? {
+    fun f(n: String) = item.fields.firstOrNull { it.name.equals(n, true) }?.value?.trim().orEmpty()
+    val ssid = f("Network name").ifEmpty { return null }
+    val pw = f("Password")
+    val sec = f("Security").uppercase()
+    val type = when { pw.isEmpty() -> "nopass"; "WEP" in sec -> "WEP"; else -> "WPA" }
+    fun esc(s: String) = s.replace(Regex("""([\\;,:"])"""), "\\\\$1")
+    return "WIFI:T:$type;S:${esc(ssid)};" + (if (pw.isNotEmpty()) "P:${esc(pw)};" else "") + ";"
+}
+
+/** On a Wi-Fi item: a QR code guests can scan with their camera to join the network. */
+@Composable
+fun WifiQrSection(item: VaultItem) {
+    val text = remember(item) { wifiQrText(item) } ?: return
+    var show by remember { mutableStateOf(false) }
+    Section { SettingRow("Show Wi-Fi QR code", "Guests scan it with their camera to join, no typing", Icons.Rounded.QrCode2) { show = true } }
+    if (show) {
+        val bmp = remember(text) { com.williamsfyi.warden.vault.EmergencyKit.qr(text, 720).asImageBitmap() }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { show = false }) {
+            Surface(shape = RoundedCornerShape(28.dp), color = androidx.compose.ui.graphics.Color.White, onClick = { show = false }) {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.foundation.Image(bmp, "Wi-Fi QR code", modifier = Modifier.size(260.dp))
+                    Text(item.fields.firstOrNull { it.name.equals("Network name", true) }?.value.orEmpty(),
+                        color = androidx.compose.ui.graphics.Color.Black, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                    Text("Point a phone's camera at the code", color = androidx.compose.ui.graphics.Color.DarkGray, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
 }

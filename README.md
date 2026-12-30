@@ -18,8 +18,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Moving between apps**: Credential Exchange with other password managers, imports from 1Password, LastPass and
   Keeper, and encrypted, password-protected or CSV exports.
 - **Automatic encrypted backups** to a folder or a WebDAV server (Nextcloud, Synology…).
-- **1Password-style extras**: ready-made item types (Wi-Fi, bank account, passport…), Large Type, share by link, a
-  Quick Access search widget.
+- **1Password-style extras**: ready-made item types (Wi-Fi, bank account, passport…), Markdown notes, Wi-Fi QR codes,
+  Large Type, share by link, an Emergency Kit, PINs and memorable passwords, and a Quick Access search widget.
 - **Built for self-hosting**: several accounts and servers, Tailscale, client certificates (mutual TLS), sign-in
   approvals, archive, email aliases, file Sends and 2-step codes on your watch.
 
@@ -61,6 +61,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Item types**: logins, secure notes, cards, identities and SSH keys, plus ready-made **Wi-Fi network, bank account,
   passport, driver's licence, software licence, server and crypto wallet** items (as in 1Password) with the right fields
   filled in. They're stored as normal Bitwarden items with custom fields, so every Bitwarden app can open them.
+- **Notes in Markdown**: headings, lists, checklists, quotes, code, bold, italic and tappable links.
+- **Wi-Fi QR code**: a Wi-Fi item shows a code guests scan with their camera to join the network.
 - **Large Type**: show a password in big letters, one numbered box per character, to read across a room or type on a TV.
 - **Share by link**: send someone a copy of an item through an encrypted, self-deleting link (1, 7 or 30 days; once, five
   times or more; optional password). The key is only in the link. Items keep their custom fields, password history and passkeys.
@@ -103,7 +105,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 
 **Tools**
 - **Generator**:
-  - Passwords and passphrases. Passphrases use the EFF large wordlist.
+  - Passwords, memorable passwords (words from the EFF large wordlist) and PINs (4 to 12 digits, never an obvious one
+    like 1234 or 0000).
   - Usernames: a random word, plus addressing (you+site@...), a catch-all domain, or an **email alias** from
     SimpleLogin, addy.io, Firefox Relay, DuckDuckGo, Fastmail or Forward Email (your own SimpleLogin or addy.io server
     works too). The service's API key goes only to that service and is kept sealed on the phone.
@@ -113,13 +116,17 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
   - It deletes itself after a set time or number of views, and can have a password.
 - **Watchtower**: one security score for the vault, and what to fix: exposed, reused and weak passwords, sites that
   offer 2-step login you haven't turned on (from the public 2fa.directory list, downloaded whole so nothing about your
-  vault leaves the phone), sites saved with http://, cards about to expire and duplicate logins.
+  vault leaves the phone), sites saved with http://, cards about to expire and duplicate logins. It also flags
+  **compromised websites** (the site had a breach, from Have I Been Pwned's public list, after you last changed the
+  password) and **passkeys available** (from the Passkeys Directory: sites where you could swap the password for a passkey).
   - Exposed passwords are checked with Have I Been Pwned. Only the first 5 characters of a SHA-1 hash leave the phone.
 - **Breach alerts**: Warden runs the same exposed-password check on its own, at most once a day while the vault is open,
   and notifies you when a password shows up in a breach it wasn't in before. Item names stay off the lock screen.
 - **2-step codes on your watch**: turn on On my watch for logins with a code, then tap the Codes on watch tile (or Send
   on the item). The Pebble app mirrors the notification, which shows the current code, the next one and when the
   current one runs out, so it never expires while you type. It's hidden on the phone's lock screen and removes itself.
+- **Emergency Kit** (Settings, Your data): a page to print with your server, email and a box to write your master
+  password in by hand, plus a QR code for setting up a new phone. Warden never puts the master password in it.
 - **Fingerprint phrase**: the five-word phrase to compare with the web vault's.
 - **Quick Access**: a home-screen search widget (tap to search the vault, or the key to copy a new password) and app
   shortcuts on Warden's icon (Search, New item, New password). The widget never shows anything from the vault.
@@ -221,7 +228,8 @@ On the phone:
 - Suggestions show in the drop-down, and in the keyboard's suggestion strip on Android 11+.
 - While the vault is open, Warden offers matching logins for apps (`androidapp://`) and sites.
 - While it's locked, it offers **Unlock Warden**. **Search Warden** lets you pick any login.
-- When you pick a login with a 2-step key, its code is copied.
+- When you pick a login with a 2-step key, its code is copied, ready for the next screen (from the keyboard's
+  suggestions too). Turn it off in Settings, Filling in.
 - After you sign in somewhere new, Warden offers to save the login.
 - **Identities** fill address, name, email and phone forms (shipping, sign-up, checkout) in apps and browsers.
 
@@ -299,6 +307,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.13.0 | Watchtower: compromised websites and passkeys available; Emergency Kit; Wi-Fi QR codes; Markdown notes; PINs and memorable passwords; 2-step code copied after any autofill |
 | 0.12.0 | Watchtower, ready-made item types, Large Type, share by link, Quick Access widget and shortcuts |
 | 0.11.3 | Fix: the fingerprint or face prompt really does open by itself on the lock screen |
 | 0.11.2 | Hands-free unlock: no buttons while the fingerprint or face check runs, and no Confirm after face unlock |

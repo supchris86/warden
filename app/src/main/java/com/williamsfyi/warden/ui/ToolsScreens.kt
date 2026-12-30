@@ -211,8 +211,14 @@ fun HealthScreen(warden: Warden, vault: Vault, onOpen: (String) -> Unit, onBack:
     var progress by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var breaches by remember { mutableStateOf<List<Watchtower.Breach>>(emptyList()) }
+    var passkeySites by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(Unit) { sites = withContext(Dispatchers.IO) { Watchtower.twoFactorSites(context) } }
-    val r = remember(vault, exposed, sites) { Watchtower.report(vault.items, exposed.orEmpty(), sites) }
+    LaunchedEffect(Unit) { breaches = withContext(Dispatchers.IO) { Watchtower.breaches(context) } }
+    LaunchedEffect(Unit) { passkeySites = withContext(Dispatchers.IO) { Watchtower.passkeySites(context) } }
+    val r = remember(vault, exposed, sites, breaches, passkeySites) {
+        Watchtower.report(vault.items, exposed.orEmpty(), sites, breaches = breaches, passkeySites = passkeySites)
+    }
     val byId = vault.items.associateBy { it.id }
     ToolScaffold("Watchtower", onBack) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -238,6 +244,8 @@ fun HealthScreen(warden: Warden, vault: Vault, onOpen: (String) -> Unit, onBack:
                 item { HealthHeader("Exposed passwords (${ex.size})", "Found in data breaches. Change these first.") }
                 items(ex.entries.toList(), key = { "x" + it.key }) { (id, n) -> byId[id]?.let { HealthRow(it.name, "Seen ${"%,d".format(n)} times", { onOpen(id) }) } }
             }
+            item { HealthHeader("Compromised websites (${r.compromised.size})", if (breaches.isEmpty()) "Loading the list of breached sites…" else "These sites had a data breach after you last changed the password. Change it there.") }
+            items(r.compromised, key = { "c" + it.first.id }) { (it, b) -> HealthRow(it.name, "${b.name} breach, ${java.time.format.DateTimeFormatter.ofPattern("MMM yyyy").withZone(java.time.ZoneId.systemDefault()).format(b.added)}", { onOpen(it.id) }) }
             item { HealthHeader("Reused passwords (${r.reused.values.sumOf { it.size }})", "The same password on more than one login.") }
             r.reused.values.forEachIndexed { i, group ->
                 items(group, key = { "r$i" + it.id }) { HealthRow(it.name, "Same password as ${group.size - 1} other${if (group.size > 2) "s" else ""}", { onOpen(it.id) }) }
@@ -246,6 +254,8 @@ fun HealthScreen(warden: Warden, vault: Vault, onOpen: (String) -> Unit, onBack:
             items(r.weak, key = { "w" + it.id }) { HealthRow(it.name, it.login?.username.orEmpty(), { onOpen(it.id) }) }
             item { HealthHeader("2-step login available (${r.inactive2fa.size})", if (sites.isEmpty()) "Loading the list of sites that offer it…" else "These sites offer authenticator codes. Turn them on there, then add the key to the item.") }
             items(r.inactive2fa, key = { "t" + it.id }) { HealthRow(it.name, it.host.orEmpty(), { onOpen(it.id) }) }
+            item { HealthHeader("Passkeys available (${r.passkeysAvailable.size})", if (passkeySites.isEmpty()) "Loading the list of sites that take passkeys…" else "These sites take passkeys. Add one there and Warden saves it: no password to steal.") }
+            items(r.passkeysAvailable, key = { "p" + it.id }) { HealthRow(it.name, it.host.orEmpty(), { onOpen(it.id) }) }
             item { HealthHeader("Unsecured websites (${r.unsecured.size})", "Saved with http://, so the password travels unencrypted. Use https:// if the site has it.") }
             items(r.unsecured, key = { "u" + it.id }) { HealthRow(it.name, it.login?.uris?.firstOrNull { u -> Watchtower.isInsecure(u.uri) }?.uri.orEmpty(), { onOpen(it.id) }) }
             item { HealthHeader("Expiring (${r.expiring.size})", "Cards that have expired or will within two months.") }

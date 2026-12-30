@@ -55,6 +55,26 @@ object Generator {
         return chars.take(length).joinToString("")
     }
 
+    /**
+     * A PIN of [length] digits. Ones anyone would try first (all the same digit, or a straight run like 123456 or
+     * 654321) are skipped.
+     */
+    fun pin(length: Int): String {
+        val n = length.coerceIn(4, 12)
+        while (true) {
+            val p = String(CharArray(n) { DIGITS[random.nextInt(10)] })
+            if (!isObviousPin(p)) return p
+        }
+    }
+
+    fun isObviousPin(p: String): Boolean {
+        if (p.toSet().size == 1) return true
+        val steps = p.zipWithNext { a, b -> (b - a + 10) % 10 }.toSet()
+        return steps.size == 1 && (steps.first() == 1 || steps.first() == 9)
+    }
+
+    fun bitsOfPin(length: Int): Double = length * Math.log(10.0) / Math.log(2.0)
+
     fun passphrase(o: PassphraseOptions, words: List<String>): String {
         require(words.isNotEmpty())
         val n = o.words.coerceIn(3, 20)

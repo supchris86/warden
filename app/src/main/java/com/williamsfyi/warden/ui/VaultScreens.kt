@@ -532,8 +532,16 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                     }
                 }
             }
+            if (!item.deleted && com.williamsfyi.warden.vault.Templates.of(item)?.id == "wifi") item { WifiQrSection(item) }
             item.notes?.takeIf { it.isNotBlank() }?.let { n ->
-                item { Section(title = "Notes") { FieldRow(null, n, onCopy = { copy("Notes", n, item.type == ItemType.NOTE && item.reprompt) }) } }
+                item {
+                    Section(title = "Notes") {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
+                            MarkdownText(n, Modifier.weight(1f))
+                            IconButton(onClick = { copy("Notes", n, item.type == ItemType.NOTE && item.reprompt) }) { Icon(Icons.Rounded.ContentCopy, "Copy") }
+                        }
+                    }
+                }
             }
             if (item.attachmentList.isNotEmpty() || (item.canEdit && !item.deleted && item.problems == 0)) item {
                 var opening by remember { mutableStateOf<String?>(null) }
@@ -789,6 +797,12 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
                     else "For apps that don't support autofill (uses Accessibility)", Icons.Rounded.AutoAwesome) { if (a11yOn) com.williamsfyi.warden.accessibility.WardenAccessibilityService.openSettings(context) else a11yDisclosure = true }
                 if (android.os.Build.VERSION.SDK_INT >= 34) SettingRow("Passkeys and passwords",
                     "Turn Warden on under Passwords, passkeys & accounts", Icons.Rounded.Key) { Integrations.openCredentialSettings(context) }
+                var copyCode by remember { mutableStateOf(warden.copyCodeAfterFill) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SettingRow("Copy 2-step codes after autofill",
+                        if (copyCode) "The code is on the clipboard, ready for the next screen" else "Off", Icons.Rounded.ContentCopy) { copyCode = !copyCode; warden.copyCodeAfterFill = copyCode } }
+                    Switch(copyCode, { copyCode = it; warden.copyCodeAfterFill = it }, Modifier.padding(end = 16.dp))
+                }
             }
             fingerprint?.let { fp ->
                 Section(title = "Fingerprint phrase") {
@@ -800,6 +814,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
             Section(title = "Your data") {
                 SettingRow("Import from another app", "1Password, LastPass or Keeper", Icons.Rounded.Upload) { importing = true }
                 SettingRow("Export vault", "JSON, CSV, or an encrypted file for Bitwarden or Vaultwarden", Icons.Rounded.Download) { exportConfirm = true }
+                EmergencyKitRow(warden, account?.first ?: s.vault.email, account?.second ?: warden.serverUrl.orEmpty(), s.vault.name)
             }
             Section(title = "About") {
                 FieldRow("Warden", "Version ${warden.appVersion}")

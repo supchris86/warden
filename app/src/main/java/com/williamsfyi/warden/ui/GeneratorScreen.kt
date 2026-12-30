@@ -82,6 +82,7 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
     var separator by rememberSaveable { mutableStateOf(prefs.getString("sep", "-") ?: "-") }
     var capitalize by rememberSaveable { mutableStateOf(prefs.getBoolean("cap", true)) }
     var number by rememberSaveable { mutableStateOf(prefs.getBoolean("num", true)) }
+    var pinLength by rememberSaveable { mutableIntStateOf(prefs.getInt("pinLength", 6)) }
     var value by remember { mutableStateOf("") }
     var bits by remember { mutableStateOf(0.0) }
     var bump by remember { mutableIntStateOf(0) }
@@ -106,12 +107,15 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
     var showHistory by remember { mutableStateOf(false) }
     fun remember(v: String) { if (mode != 2) { warden.addToHistory(v); history = warden.generatorHistory() } }
 
-    LaunchedEffect(mode, length, upper, lower, digits, symbols, avoid, words, separator, capitalize, number, bump, userKind, email, domain, aliasValue) {
+    LaunchedEffect(mode, length, upper, lower, digits, symbols, avoid, words, separator, capitalize, number, bump, userKind, email, domain, aliasValue, pinLength) {
+        prefs.edit().putInt("pinLength", pinLength).apply()
         prefs.edit().putInt("userKind", userKind).putString("email", email).putString("domain", domain).apply()
         prefs.edit().putInt("mode", mode).putInt("length", length).putBoolean("upper", upper).putBoolean("lower", lower)
             .putBoolean("digits", digits).putBoolean("symbols", symbols).putBoolean("avoid", avoid).putInt("words", words)
             .putString("sep", separator).putBoolean("cap", capitalize).putBoolean("num", number).apply()
-        if (mode == 0) {
+        if (mode == 3) {
+            value = Generator.pin(pinLength); bits = Generator.bitsOfPin(pinLength)
+        } else if (mode == 0) {
             val o = Generator.PasswordOptions(length, upper, lower, digits, symbols, avoid)
             value = Generator.password(o); bits = Generator.bits(o)
         } else if (mode == 2) {
@@ -156,11 +160,17 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
                 if (onUse != null && mode != 2) Button(onClick = { remember(value); onUse(value) }) { Text("Use") }
             }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(mode == 0, { mode = 0 }, SegmentedButtonDefaults.itemShape(0, 3)) { Text("Password") }
-                SegmentedButton(mode == 1, { mode = 1 }, SegmentedButtonDefaults.itemShape(1, 3)) { Text("Passphrase") }
-                SegmentedButton(mode == 2, { mode = 2 }, SegmentedButtonDefaults.itemShape(2, 3)) { Text("Username") }
+                SegmentedButton(mode == 0, { mode = 0 }, SegmentedButtonDefaults.itemShape(0, 4)) { Text("Password") }
+                SegmentedButton(mode == 1, { mode = 1 }, SegmentedButtonDefaults.itemShape(1, 4)) { Text("Memorable", maxLines = 1) }
+                SegmentedButton(mode == 3, { mode = 3 }, SegmentedButtonDefaults.itemShape(2, 4)) { Text("PIN") }
+                SegmentedButton(mode == 2, { mode = 2 }, SegmentedButtonDefaults.itemShape(3, 4)) { Text("Username", maxLines = 1) }
             }
-            if (mode == 0) {
+            if (mode == 3) {
+                Text("Digits: $pinLength", style = MaterialTheme.typography.titleSmall)
+                Slider(value = pinLength.toFloat(), onValueChange = { pinLength = it.toInt() }, valueRange = 4f..12f, steps = 7)
+                Text("For phones, cards, alarms and door codes. Ones anyone would try first, like 1234 or 0000, are never made.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (mode == 0) {
                 Text("Length: $length", style = MaterialTheme.typography.titleSmall)
                 Slider(value = length.toFloat(), onValueChange = { length = it.toInt() }, valueRange = 8f..64f)
                 Toggle("A-Z", upper) { upper = it }
@@ -194,7 +204,7 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
                 OutlinedTextField(separator, { separator = it.take(3) }, label = { Text("Separator") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Toggle("Capitalize", capitalize) { capitalize = it }
                 Toggle("Include a number", number) { number = it }
-                Text("Words from the EFF's large wordlist (CC BY 3.0).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Real words you can say and remember, from the EFF's large wordlist (CC BY 3.0). Four or more make a strong password.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (history.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -910,6 +910,11 @@ class Warden(private val context: Context) {
         get() = prefs.getString(mine("last-unlock"), null)
         set(v) { prefs.edit().putString(mine("last-unlock"), v).apply() }
 
+    /** Settings → Filling in: after autofill, copy the login's 2-step code too. */
+    var copyCodeAfterFill: Boolean
+        get() = prefs.getBoolean("copy-code-after-fill", true)
+        set(v) { prefs.edit().putBoolean("copy-code-after-fill", v).apply() }
+
     /** Settings → Security: open the fingerprint prompt by itself when the fingerprint was used last time. */
     var autoBiometric: Boolean
         get() = prefs.getBoolean("auto-biometric", true)

@@ -59,8 +59,11 @@ class WardenAutofillService : AutofillService() {
             }
         } else if (vault != null) {
             target.matches(vault.items).filter { !it.reprompt }.take(6).forEach { item ->
-                dataset(this, target, item, presentation(this, item.name, item.login?.username ?: ""),
-                    inlineFor(count, item.name, item.login?.username ?: ""))?.let { response.addDataset(it); count++ }
+                val ds = if (warden.copyCodeAfterFill && !item.login?.totp.isNullOrEmpty())
+                    // Through CodeCopyActivity, which copies the 2-step code, then fills.
+                    codeDataset(this, target, item, presentation(this, item.name, item.login?.username ?: ""), inlineFor(count, item.name, item.login?.username ?: ""))
+                else dataset(this, target, item, presentation(this, item.name, item.login?.username ?: ""), inlineFor(count, item.name, item.login?.username ?: ""))
+                ds?.let { response.addDataset(it); count++ }
             }
         }
         // Always offer the vault: unlock it, or search it when nothing matched.
@@ -122,6 +125,20 @@ class WardenAutofillService : AutofillService() {
             login.username?.takeIf { it.isNotEmpty() }?.let { u -> t.usernameIds.forEach { b.setValue(it, AutofillValue.forText(u)); any = true } }
             login.password?.takeIf { it.isNotEmpty() }?.let { p -> t.passwordIds.forEach { b.setValue(it, AutofillValue.forText(p)); any = true } }
             return if (any) b.build() else null
+        }
+
+        /** Like [dataset], but picking it runs CodeCopyActivity first (2-step code to the clipboard). */
+        fun codeDataset(context: Context, t: FillTarget, item: VaultItem, view: RemoteViews, inline: Any? = null): Dataset? {
+            val login = item.login ?: return null
+            val users = if (login.username.isNullOrEmpty()) emptyList() else t.usernameIds
+            val passwords = if (login.password.isNullOrEmpty()) emptyList() else t.passwordIds
+            if (users.isEmpty() && passwords.isEmpty()) return null
+            val b = Dataset.Builder(view)
+            if (inline != null && Build.VERSION.SDK_INT >= 30) Inline.attach(b, inline)
+            // Placeholders only: the values come back from CodeCopyActivity, read from the vault there.
+            (users + passwords).forEach { b.setValue(it, null) }
+            b.setAuthentication(CodeCopyActivity.sender(context, item.id, users, passwords))
+            return b.build()
         }
 
         /** A dataset that fills an identity's name, email, phone and address into the form's boxes. */

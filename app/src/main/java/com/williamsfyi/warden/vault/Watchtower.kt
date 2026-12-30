@@ -28,6 +28,10 @@ object Watchtower {
         val unsecured: List<VaultItem>,
         val expiring: List<Pair<VaultItem, String>>,
         val duplicates: List<List<VaultItem>>,
+        /** Sites that had a breach after the password was last changed, with the breach. */
+        val compromised: List<Pair<VaultItem, Breach>> = emptyList(),
+        /** Logins on sites that take passkeys, where the item has none yet. */
+        val passkeysAvailable: List<VaultItem> = emptyList(),
     ) {
         val label: String get() = when { score >= 90 -> "Excellent"; score >= 75 -> "Good"; score >= 50 -> "Fair"; else -> "Needs work" }
     }
@@ -37,7 +41,8 @@ object Watchtower {
      * codes (2fa.directory), when loaded. [today]: year and month, for expiring cards.
      */
     fun report(items: List<VaultItem>, exposed: Map<String, Int> = emptyMap(), twoFactorSites: Set<String> = emptySet(),
-               today: Pair<Int, Int> = java.time.YearMonth.now().let { it.year to it.monthValue }): Report {
+               today: Pair<Int, Int> = java.time.YearMonth.now().let { it.year to it.monthValue },
+               breaches: List<Breach> = emptyList(), passkeySites: Set<String> = emptySet()): Report {
         val live = items.filter { !it.deleted }
         val health = Health.local(live)
         val logins = live.filter { it.type == ItemType.LOGIN }
@@ -50,6 +55,12 @@ object Watchtower {
             .groupBy { (it.host!!.removePrefix("www.") + "\u0000" + it.login!!.username!!.lowercase()) }
             .values.filter { it.size > 1 }
 
+        val compromised = logins.mapNotNull { l -> compromisedBy(l, breaches)?.let { l to it } }
+        val passkeys = if (passkeySites.isEmpty()) emptyList() else logins.filter { l ->
+            (l.login?.passkeys ?: 0) == 0 && l.host?.let { offers2fa(it, passkeySites) } == true
+        }
+        val compromisedIds = compromised.map { it.first.id }.toSet()
+
         // Each login loses at most one point: exposed counts fully, reused and weak most of the way, the rest a little.
         val reusedIds = health.reused.values.flatten().map { it.id }.toSet()
         val weakIds = health.weak.map { it.id }.toSet()
@@ -58,6 +69,7 @@ object Watchtower {
         val penalty = logins.sumOf { l ->
             var p = 0.0
             if (l.id in exposed) p += 1.0
+            if (l.id in compromisedIds) p += 0.6
             if (l.id in reusedIds) p += 0.6
             if (l.id in weakIds) p += 0.6
             if (l.id in inactiveIds) p += 0.25
@@ -65,7 +77,7 @@ object Watchtower {
             p.coerceAtMost(1.0)
         } + expiring.size * 0.25
         val score = if (logins.isEmpty()) 100 else (100 * (1 - penalty / logins.size)).coerceIn(0.0, 100.0).roundToInt()
-        return Report(score, logins.size, exposed, health.reused, health.weak, inactive, unsecured, expiring, dups)
+        return Report(score, logins.size, exposed, health.reused, health.weak, inactive, unsecured, expiring, dups, compromised, passkeys)
     }
 
     /** http:// on a public address (a local server or a router on the home network is fine). */
@@ -98,6 +110,52 @@ object Watchtower {
             months <= 2 -> "Expires ${"%02d".format(m)}/$y"
             else -> null
         }
+    }
+
+    // ----- Compromised websites: Have I Been Pwned's public list of breaches -----
+
+    data class Breach(val name: String, val domain: String, val added: java.time.Instant)
+
+    /** The newest breach of [login]'s site that came out after its password was last changed (or saved). */
+    fun compromisedBy(login: VaultItem, breaches: List<Breach>): Breach? {
+        val host = login.host ?: return null
+        val changed = listOfNotNull(login.login?.passwordRevisionDate, login.creationDate, login.revisionDate)
+            .firstNotNullOfOrNull { runCatching { java.time.Instant.parse(it) }.getOrNull() } ?: return null
+        val sites = breaches.filter { it.domain.isNotEmpty() && offers2fa(host, setOf(it.domain)) }
+        return sites.filter { it.added.isAfter(changed) }.maxByOrNull { it.added }
+    }
+
+    private const val BREACHES = "https://haveibeenpwned.com/api/v3/breaches"
+    private const val PASSKEYS = "https://passkeys-api.2fa.directory/v1/supported.json"
+
+    /** Have I Been Pwned's list of breached sites (the whole public list, once a week; nothing is sent about you). */
+    fun breaches(context: Context): List<Breach> = runCatching { parseBreaches(cached(context, "hibp-breaches.json", BREACHES, '[')) }.getOrDefault(emptyList())
+
+    /** Passkeys Directory's list of sites that take passkeys (once a week). */
+    fun passkeySites(context: Context): Set<String> = runCatching {
+        val o = org.json.JSONObject(cached(context, "passkeys-directory.json", PASSKEYS, '{'))
+        o.keys().asSequence().map { it.lowercase() }.toSet()
+    }.getOrDefault(emptySet())
+
+    internal fun parseBreaches(json: String): List<Breach> {
+        val a = JSONArray(json)
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            if (o.optBoolean("IsFabricated") || o.optBoolean("IsSpamList") || !o.optBoolean("IsVerified", true)) return@mapNotNull null
+            val added = runCatching { java.time.Instant.parse(o.optString("AddedDate")) }.getOrNull() ?: return@mapNotNull null
+            Breach(o.optString("Title").ifEmpty { o.optString("Name") }, o.optString("Domain").lowercase(), added)
+        }
+    }
+
+    private fun cached(context: Context, name: String, url: String, first: Char): String {
+        val file = File(context.cacheDir, name)
+        val fresh = file.exists() && System.currentTimeMillis() - file.lastModified() < 7L * 24 * 60 * 60 * 1000
+        if (!fresh) runCatching {
+            http.newCall(Request.Builder().url(url).header("User-Agent", "Warden-Android").build()).execute().use { r ->
+                if (r.isSuccessful) r.body?.string()?.takeIf { it.trimStart().startsWith(first) }?.let { file.writeText(it) }
+            }
+        }
+        return file.readText()
     }
 
     // ----- 2fa.directory: the public list of sites with authenticator-app 2-step login -----

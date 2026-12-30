@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material3.AlertDialog
@@ -320,4 +321,19 @@ private fun BackupPasswordDialog(onDone: (String?) -> Unit) {
         },
         confirmButton = { TextButton(enabled = a.length >= 8 && a == b, onClick = { onDone(a) }) { Text("Set") } },
         dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } })
+}
+
+/** Settings → Your data: save the Emergency Kit PDF to print. */
+@Composable
+fun EmergencyKitRow(warden: Warden, email: String, server: String, name: String?) {
+    val context = LocalContext.current
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { com.williamsfyi.warden.vault.EmergencyKit.write(it, email, server, name) }
+        }.onSuccess { Toast.makeText(context, "Saved. Print it, write in your master password, keep it safe.", Toast.LENGTH_LONG).show() }
+            .onFailure { Toast.makeText(context, "Couldn't save it: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    SettingRow("Emergency Kit", "A page to print with your server and email, and a box for your master password", Icons.Rounded.Description) {
+        save.launch("Warden Emergency Kit.pdf")
+    }
 }
