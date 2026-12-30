@@ -414,7 +414,7 @@ function refreshView() {
 
 const CODE_LASTS = 5 * 60e3; // what Bitwarden gives an emailed code
 
-// waiting: a login whose code was emailed before the popup closed: { server, email, label, message, kind, provider, at }
+// waiting: a login whose code was emailed before the popup closed: { server, email, message, kind, provider, at }
 // Two steps, laid out like Bitwarden's: your email first (with the server picked at the bottom: bitwarden.com,
 // bitwarden.eu or your own), then the master password, then a two-step code if the account asks for one.
 const REGIONS = [['https://vault.bitwarden.com', 'bitwarden.com'], ['https://vault.bitwarden.eu', 'bitwarden.eu']];
@@ -424,7 +424,6 @@ function loginView(waiting) {
   const server = h('input', { value: waiting ? waiting.server : accounts.at(-1)?.server || st.loginServer || 'https://vault.bitwarden.com', required: true, placeholder: 'https://vault.example.com', inputMode: 'url' });
   const email = h('input', { value: waiting ? waiting.email : remembered || '', inputMode: 'email', required: true, autocomplete: 'username' }); // not type=email: that refuses letters like ł
   const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
-  const label = h('input', { value: waiting ? waiting.label : '', placeholder: 'Defaults to the email' });
   const code = h('input', { autocomplete: 'one-time-code' });
   const codeField = h('label', { hidden: true }, h('span'), code);
   const remember = h('input', { type: 'checkbox', checked: remembered != null || !accounts.length });
@@ -452,7 +451,7 @@ function loginView(waiting) {
   };
   // while a request runs only Cancel works, so its answer is always for what the form shows
   const lock = (on) => {
-    for (const i of [server, email, pw, label, code]) i.readOnly = on;
+    for (const i of [server, email, pw, code]) i.readOnly = on;
     send.disabled = app.disabled = notYou.disabled = remember.disabled = regionBtn.disabled = on;
   };
   const submit = (again) => !btn.disabled && run(btn, err, async () => {
@@ -468,7 +467,7 @@ function loginView(waiting) {
       if (cancel) cancel.disabled = true; // the vault is being added
       await session.remove('login');
       const fields = { kdf: r.kdf, protectedKey: r.protectedKey, tokens: r.tokens, ...(r.twoFactorToken && { twoFactorToken: r.twoFactorToken }) };
-      const a = old || { id: newId(), server: srv, email: mail, label: label.value.trim() || mail, ...fields };
+      const a = old || { id: newId(), server: srv, email: mail, label: mail, ...fields }; // named after its email; rename it in Vaults
       await (old ? update(old, fields) : updateAccounts((list) => [...list, a]));
       await setKey(a, r.userKey);
       await syncAccount(a);
@@ -478,7 +477,7 @@ function loginView(waiting) {
       if (cancelled) return;
       if (!e.need) throw e;
       const typed = code.value;
-      ask({ server: srv, email: mail, label: label.value, message: e.message, kind: e.need, provider: e.provider, canEmail: e.canEmail, canApp: e.canApp, at: given ? need.at : Date.now() });
+      ask({ server: srv, email: mail, message: e.message, kind: e.need, provider: e.provider, canEmail: e.canEmail, canApp: e.canApp, at: given ? need.at : Date.now() });
       if (given) code.value = typed;
       code.focus();
     } finally {
@@ -524,7 +523,7 @@ function loginView(waiting) {
   const step1 = h('div', { className: 'stack' }, field('Email address', email), h('label', { className: 'check' }, remember, 'Remember email'));
   const who = h('p', { className: 'who' });
   const notYou = h('button', { type: 'button', className: 'link', onclick: () => { step = 1; need = null; codeField.hidden = send.hidden = app.hidden = true; session.remove('login'); paint(); email.focus(); } }, 'Not you?');
-  const step2 = h('div', { className: 'stack' }, field('Master password', pw), field('Label (optional)', label), codeField, h('div', { className: 'inline' }, send, app));
+  const step2 = h('div', { className: 'stack' }, field('Master password', pw), codeField, h('div', { className: 'inline' }, send, app));
   const foot = h('div', { className: 'login-foot' }, regionBtn, regionMenu);
   function paint() {
     serverField.hidden = !(selfHosted && step === 1);

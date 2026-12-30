@@ -506,6 +506,14 @@ const form = (page, fields) => page.eval((f) => {
 }, fields);
 // The sign-in form's main button: Continue (straight on when the password is filled in too), then Log in with master password
 const logIn = (page) => page.eval(() => document.querySelector('form.login button.primary').click());
+// Renames the nth vault in Vaults (its name is the box on its row), and goes back to the list
+const renameVault = async (page, n, name) => {
+  await page.eval(() => [...document.querySelectorAll('button')].find((x) => /^Vaults( \(\d+\))?$/.test(x.textContent)).click());
+  await until('the vault list', () => page.eval(() => document.querySelectorAll('.row input').length > 0));
+  await page.eval(([i, v]) => { const box = document.querySelectorAll('.row input')[i]; box.value = v; box.dispatchEvent(new Event('change')); }, [n, name]);
+  await until(`the name ${name}`, async () => (await storage(page, 'local')).accounts[n].label === name);
+  await button(page, 'Done');
+};
 const popupTab = async () => { const p = await b.open(`${b.base}popup.html`); await until('the popup', () => p.eval(() => !!document.querySelector('main').children.length)); return p; };
 const reload = async (p) => { await p.eval(() => { window.old = true; setTimeout(() => location.reload()); }); await until('the reload', () => p.eval(() => !window.old && !!document.querySelector('main')?.children.length)); };
 const nextWindow = async (part, act) => { // the extension window that act() opens
@@ -563,7 +571,7 @@ for (let i = 0; i < 60; i++) await addCipher(work, { name: `Bulk ${String(i).pad
 
 test('log in: wrong password, then right', async () => {
   const p = await popupTab();
-  await form(p, { Server: `${VAULT}/`, Email: ben.email, 'Master password': 'nope', Label: 'Home' });
+  await form(p, { Server: `${VAULT}/`, Email: ben.email, 'Master password': 'nope' });
   await logIn(p);
   await shows(p, 'Username or password is incorrect');
   await form(p, { 'Master password': 'master one' });
@@ -575,6 +583,8 @@ test('log in: wrong password, then right', async () => {
   const { accounts } = await storage(p, 'local');
   assert.equal(accounts[0].persistKey, undefined);
   assert.ok(!JSON.stringify(await storage(p, 'local')).includes('pw-ben'), 'nothing decrypted on disk');
+  assert.equal(accounts[0].label, ben.email, 'a vault is named after its email');
+  await renameVault(p, 0, 'Home'); // the tests after this one call it Home
   await p.close();
 });
 
@@ -582,7 +592,7 @@ test('add a second vault with two-step login', async () => {
   const p = await popupTab();
   await button(p, 'Vaults');
   await button(p, 'Add vault');
-  await form(p, { Server: VAULT, Email: work.email, 'Master password': 'master two', Label: 'Work' });
+  await form(p, { Server: VAULT, Email: work.email, 'Master password': 'master two' });
   await logIn(p);
   await shows(p, 'Authenticator code');
   await form(p, { 'Authenticator code': '000000' });
@@ -594,6 +604,7 @@ test('add a second vault with two-step login', async () => {
   await p.eval(() => { const q = document.getElementById('search'); q.value = 'onerror'; q.dispatchEvent(new Event('input')); });
   await shows(p, '<img src=x onerror=alert(1)>');
   assert.equal(await has(p, 'img:not(.mark)'), false, 'names are text, never HTML');
+  await renameVault(p, 1, 'Work');
   await p.close();
 });
 
@@ -2667,13 +2678,13 @@ test('two-step login by email, also after the popup closed to read the mail', as
   let p = await popupTab();
   await button(p, 'Vaults (2)');
   await button(p, 'Add vault');
-  await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master four', Label: 'Mail' });
+  await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master four' });
   await logIn(p);
   await shows(p, 'Code emailed to m***@site.example');
   await p.close();
   p = await popupTab();
   await shows(p, 'Code emailed to m***@site.example');
-  assert.deepEqual(await p.eval(() => [...document.querySelectorAll('input:not([type=checkbox])')].map((i) => i.value)), [VAULT, user.email, '', 'Mail', ''], 'everything but the password');
+  assert.deepEqual(await p.eval(() => [...document.querySelectorAll('input:not([type=checkbox])')].map((i) => i.value)), [VAULT, user.email, '', ''], 'everything but the password');
   assert.ok(!JSON.stringify([await storage(p, 'session'), await storage(p, 'local')]).includes('master four'), 'which is stored nowhere');
   await form(p, { 'Master password': 'master four', 'Code emailed': '000000' });
   await logIn(p);
@@ -2751,7 +2762,7 @@ test('a new device code is asked for', async () => {
   let p = await popupTab();
   await button(p, 'Vaults (2)');
   await button(p, 'Add vault');
-  await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master three', Label: 'Third' });
+  await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master three' });
   await logIn(p);
   await shows(p, 'Code emailed to you');
   await p.close();
@@ -2797,7 +2808,7 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   const login = async () => {
     await button(p, 'Vaults (2)').catch(() => button(p, 'Vaults (3)'));
     await button(p, 'Add vault');
-    await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master five', Label: 'Five' });
+    await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master five' });
     await logIn(p);
     await until('the list', () => has(p, '#search'));
   };
