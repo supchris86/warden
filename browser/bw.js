@@ -167,6 +167,68 @@ export async function login(server, email, password, deviceId, code, remember) {
   return { kdf, protectedKey, userKey: await openUserKey(protectedKey, mk), tokens: tokens(j), twoFactorToken: j.TwoFactorToken || j.twoFactorToken };
 }
 
+// --- Log in with passkey (WebAuthn with the PRF extension) and single sign-on -------------------------------------------
+
+const form = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null));
+const fail = (j, status, what) => new Error(j.ErrorModel?.Message || j.errorModel?.message || j.message || j.error_description || `${what} failed (${status})`);
+const jwtClaims = (t) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return {}; } };
+const pick = (o, ...names) => { for (const n of names) if (o?.[n] !== undefined) return o[n]; return undefined; };
+/** The PRF input Bitwarden uses for passkey login: SHA-256 of "passwordless-login". */
+export const loginPrfSalt = () => sha256(te.encode('passwordless-login'));
+
+/** Step 1: the server's WebAuthn request (options, base64url) and the token that goes back with the answer. */
+export async function passkeyOptions(server) {
+  const r = await fetch(`${urls(server).identity}/accounts/webauthn/assertion-options`, { headers: CLIENT, signal: AbortSignal.timeout(30e3) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404 || r.status === 405) throw new Error('Your server doesn\'t offer logging in with a passkey');
+  if (!r.ok) throw fail(j, r.status, 'Passkey login');
+  return { options: pick(j, 'options', 'Options'), token: pick(j, 'token', 'Token') };
+}
+/** Step 2: the passkey's answer for the token. prf: the PRF result (32 bytes) that opens the vault key. */
+export async function passkeyLogin(server, token, assertion, prf, deviceId) {
+  const r = await post(`${urls(server).identity}/connect/token`, form({
+    grant_type: 'webauthn', scope: 'api offline_access', client_id: 'browser', deviceType: '2', deviceIdentifier: deviceId, deviceName: 'chrome',
+    token, deviceResponse: JSON.stringify(assertion) }), { 'Content-Type': 'application/x-www-form-urlencoded' });
+  if (!r.ok) throw fail(r.json, r.status, 'Passkey login');
+  const j = r.json, opt = pick(pick(j, 'UserDecryptionOptions', 'userDecryptionOptions') || {}, 'WebAuthnPrfOption', 'webAuthnPrfOption');
+  if (!opt || !prf) throw new Error('This passkey isn\'t set up to unlock your vault (it needs encryption turned on, in the web vault\'s Settings > Security > Login with passkey)');
+  const prfKey = await stretch(prf);
+  const priv = await decrypt(pick(opt, 'EncryptedPrivateKey', 'encryptedPrivateKey'), prfKey);
+  const userKey = await rsaDecrypt(pick(opt, 'EncryptedUserKey', 'encryptedUserKey'), priv);
+  if (!isKey(userKey)) throw new Error("This account uses an encryption Warden can't open");
+  const t = tokens(j), email = jwtClaims(t.access).email;
+  if (!email) throw new Error('The server didn\'t say which account this is');
+  const kdf = await prelogin(server, email).catch(() => null);
+  return { email, kdf, protectedKey: j.Key || j.key, userKey, tokens: t };
+}
+
+/** Single sign-on, step 1: the identity server's sign-in page for the organization (PKCE). */
+export async function ssoStart(server, identifier, redirectUri) {
+  const pre = await fetch(`${urls(server).identity}/sso/prevalidate?domainHint=${encodeURIComponent(identifier)}`, { headers: CLIENT, signal: AbortSignal.timeout(30e3) });
+  const pj = await pre.json().catch(() => ({}));
+  if (!pre.ok) throw new Error(pre.status === 404 ? 'Your server doesn\'t offer single sign-on' : pj.ErrorModel?.Message || pj.message || 'No single sign-on for that identifier');
+  const rnd = (n) => b64(crypto.getRandomValues(new Uint8Array(n))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const verifier = rnd(48), state = rnd(24);
+  const challenge = b64(await sha256(te.encode(verifier))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const q = form({ client_id: 'browser', redirect_uri: redirectUri, response_type: 'code', scope: 'api offline_access', state, code_challenge: challenge,
+    code_challenge_method: 'S256', response_mode: 'query', domain_hint: identifier, ssoToken: pick(pj, 'token', 'Token') });
+  return { url: `${urls(server).identity}/connect/authorize?${q}`, verifier, state };
+}
+/** Step 2: the code from the redirect, for tokens and the protected vault key (opened with the master password). */
+export async function ssoLogin(server, code, verifier, redirectUri, deviceId) {
+  const r = await post(`${urls(server).identity}/connect/token`, form({
+    grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, scope: 'api offline_access', client_id: 'browser',
+    deviceType: '2', deviceIdentifier: deviceId, deviceName: 'chrome' }), { 'Content-Type': 'application/x-www-form-urlencoded' });
+  if (!r.ok) {
+    if (pick(r.json, 'TwoFactorProviders2', 'twoFactorProviders2')) throw new Error('Two-step login after single sign-on isn\'t supported yet; log in with your master password');
+    throw fail(r.json, r.status, 'Single sign-on');
+  }
+  const j = r.json, t = tokens(j), email = jwtClaims(t.access).email;
+  const protectedKey = j.Key || j.key;
+  if (!protectedKey) throw new Error('Your organization unlocks vaults without a master password (trusted devices or Key Connector), which Warden doesn\'t support yet');
+  return { email, kdf: await prelogin(server, email), protectedKey, tokens: t };
+}
+
 async function openUserKey(protectedKey, mk) {
   const key = await decrypt(protectedKey, await stretch(mk));
   if (!isKey(key)) throw new Error("This account uses an encryption Warden can't open");

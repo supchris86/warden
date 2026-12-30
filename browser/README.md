@@ -95,13 +95,21 @@ its more menu. Search works inside the chosen type; × clears it.
 </p>
 
 <p>
-  <img src="screenshots/login-dark.png" width="260" alt="Signing in: email, Remember email, Continue, and the Accessing menu for the server">
+  <img src="screenshots/login-dark.png" width="260" alt="Signing in: email, Remember email, Continue, Log in with passkey, Use single sign-on and the Accessing menu">
   <img src="screenshots/login-step2.png" width="260" alt="Signing in, step two: the master password">
 </p>
 
 - **Signing in** takes two steps: your email (with **Remember email**), then your master password, then a two-step code
   if the account asks for one. Pick the server with **Accessing:** at the bottom: self-hosted (the default, with a box
   for your server's address), bitwarden.com or bitwarden.eu. The last server you signed in to is filled in next time. **Not you?** goes back to the email. A new vault is named after its email; rename it in **Vaults**.
+- **Log in with passkey** and **Use single sign-on** sit under Continue, as in Bitwarden. Both open a small Warden window
+  (the toolbar popup closes when another tab takes the focus). A passkey is asked for in a tab of your server's web
+  vault, because a passkey only answers its own site; it has to be one set up with encryption in the web vault
+  (Settings > Security > Login with passkey), so it opens your vault without the master password. Single sign-on asks
+  for your organization's SSO identifier, opens its sign-in page in a tab, then asks for your master password, which
+  still locks the vault (organizations using trusted devices or Key Connector aren't supported). Your server has to
+  offer them: Bitwarden does; on Vaultwarden, single sign-on needs it turned on (SSO_ENABLED) and passkey login a
+  version that has it.
 
 - **Search and fill** your logins. Click a login field and that site's logins show in a menu right under it.
   **Ctrl+Shift+L** (Cmd+Shift+L on a Mac) fills the top one without opening the popup.
@@ -254,6 +262,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.5.0 | **Log in with passkey** (WebAuthn with PRF: opens the vault without the master password) and **Use single sign-on** (your organization's sign-in page, then the master password) on the login screen |
 | 0.4.1 | **Fill assist**: built-in rules for sign-in pages (Google, Microsoft, Apple, Amazon, GitHub and more), including their 2-step code fields |
 | 0.4.0 | Settings pages like Bitwarden's: **Account security** (Windows Hello and PIN, session timeout and timeout action, devices, fingerprint phrase, two-step login, change master password), **Autofill** (default password manager, suggestions under card and address fields, shortcut, autofill on page load, context menu, copy 2-step code, clear clipboard, default URI match, blocked domains) and **Notifications** (passkeys, add and update logins, excluded domains) |
 | 0.3.2 | Sign-in starts on **self-hosted** with the server address box showing; bitwarden.com and bitwarden.eu are in the Accessing: menu |

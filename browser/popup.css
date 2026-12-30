@@ -389,3 +389,14 @@ button.help { display: inline-grid; place-items: center; width: 17px; height: 17
 .about .link .i { width: 14px; height: 14px; }
 .sgroup.open { position: relative; overflow: visible; }
 .sgroup.open > .about + .setting { border-top: 0; }
+
+.altlogin { display: grid; gap: 10px; }
+.altlogin[hidden] { display: none; }
+.altlogin .or { display: flex; align-items: center; gap: 12px; margin: 2px 0; color: var(--muted); font-size: 12px; }
+.altlogin .or::before, .altlogin .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+button.alt { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--card); color: var(--fg); border: 1px solid var(--line); font-weight: 600; }
+button.alt:hover:not(:disabled) { background: var(--card-hi); }
+button.alt .i { width: 18px; height: 18px; color: var(--primary); }
+.altdone { display: grid; justify-items: center; gap: 6px; margin: 30px 0 20px; text-align: center; }
+.altdone .i { width: 44px; height: 44px; color: var(--primary); }
+.altdone h2 { margin: 6px 0 0; }

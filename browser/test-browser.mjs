@@ -61,7 +61,7 @@ async function addCipher(user, { name, username = '', password = '', totp = '', 
   return id;
 }
 const decrypted = (user) => bw.decryptVault({ profile: { privateKey: user.privateKey }, ciphers: [...user.ciphers.values()].filter((c) => !c.organizationId) }, user.key);
-const jwt = (email) => `x.${Buffer.from(JSON.stringify({ sub: email })).toString('base64url')}.x`;
+const jwt = (email) => `x.${Buffer.from(JSON.stringify({ sub: email, email })).toString('base64url')}.x`;
 const body = async (q) => { let s = ''; for await (const c of q) s += c; return s; };
 
 // Bitwarden also keeps an item's fields in one JSON string, `data`. It sends that along, and one that comes back is stored
@@ -107,6 +107,22 @@ async function vaultServer(q, r) {
   const failure = server.fail?.(path);
   if (failure) return send(failure.status, failure.body || {});
   if (path === '/identity/accounts/prelogin') return send(200, users.get(JSON.parse(text).email)?.kdf || { kdf: 0, kdfIterations: 5000 });
+  // single sign-on (Settings-free: the login screen's Use single sign-on): prevalidate, the IdP's page, the code
+  if (path === '/identity/sso/prevalidate') return new URL(q.url, 'http://x').searchParams.get('domainHint') === 'acme' ? send(200, { token: 'sso-token' }) : send(400, { message: 'Organization not found' });
+  if (path === '/identity/connect/authorize') {
+    const u = new URL(q.url, 'http://x').searchParams;
+    if (u.get('ssoToken') !== 'sso-token' || u.get('code_challenge_method') !== 'S256') return send(400, {});
+    server.sso = { challenge: u.get('code_challenge') };
+    r.writeHead(302, { Location: `${u.get('redirect_uri')}?code=sso-code&state=${encodeURIComponent(u.get('state'))}` });
+    return r.end();
+  }
+  if (path === '/sso-connector.html') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end('<!doctype html><p>Signing in'); }
+  if (path === '/identity/connect/token' && new URLSearchParams(text).get('grant_type') === 'authorization_code') {
+    const f = new URLSearchParams(text), user = users.get(server.ssoUser);
+    const ok = f.get('code') === 'sso-code' && nodeCrypto.createHash("sha256").update(f.get("code_verifier")).digest("base64url") === server.sso?.challenge;
+    if (!ok) return send(400, { error: 'invalid_grant' });
+    return send(200, { access_token: jwt(user.email), refresh_token: jwt(user.email), expires_in: 3600, Key: user.protectedKey });
+  }
   if (path === '/identity/connect/token') {
     const f = new URLSearchParams(text);
     if (f.get('grant_type') === 'refresh_token' && !server.expired) return send(200, { access_token: f.get('refresh_token'), expires_in: 3600 });
@@ -3511,6 +3527,31 @@ test('settings: fill assist uses the site\'s rule for its fields and its 2-step 
   await p.close();
 });
 
+test('sign-in options: the login screen offers a passkey and single sign-on; single sign-on adds the vault after the master password', async () => {
+  let p = await popupTab();
+  await p.eval(async (d) => chrome.storage.session.set({ loginDraft: { ...d, at: Date.now() } }), { server: VAULT, email: ben.email });
+  await p.close();
+  server.ssoUser = ben.email;
+  const w = await b.open(`${b.base}popup.html#login=sso`);
+  await shows(w, 'Use single sign-on');
+  await w.eval(() => { document.querySelector('input[aria-label="SSO identifier"]').value = 'nobody'; document.querySelector('form.login').requestSubmit(); });
+  await shows(w, 'Organization not found');
+  await w.eval(() => { document.querySelector('input[aria-label="SSO identifier"]').value = 'acme'; document.querySelector('form.login').requestSubmit(); });
+  await shows(w, 'Signed in as ben@site.example', 20e3);
+  await w.eval(() => { document.querySelector('input[type=password]').value = 'master one'; document.querySelector('form.login').requestSubmit(); });
+  await shows(w, 'Vault added', 20e3);
+  assert.equal((await storage(w, 'local')).ssoIdentifier, 'acme');
+  await w.close().catch(() => {});
+  // the two buttons on the first step of the login screen
+  p = await popupTab();
+  await p.eval(() => [...document.querySelectorAll('button')].find((x) => /Vaults/.test(x.textContent))?.click());
+  await until('the vaults', () => p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Add vault')));
+  await button(p, 'Add vault');
+  await shows(p, 'Log in with passkey');
+  await shows(p, 'Use single sign-on');
+  await p.close();
+});
+
 test('vault tab: archive, trash, restore, favorites and folders', async () => {
   const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
   const p = await appTab();
@@ -3665,9 +3706,10 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await l.eval((t) => { localStorage.theme = t; document.documentElement.dataset.theme = t; }, theme);
     await button(l, 'Vaults (2)').catch(() => button(l, 'Vaults'));
     await button(l, 'Add vault');
-    await l.eval(() => { const e = [...document.querySelectorAll('input')].find((i) => i.autocomplete === 'username'); e.value = 'alex@example.com'; e.dispatchEvent(new Event('input')); document.querySelector('button.region').click(); });
+    await l.eval(() => { const e = [...document.querySelectorAll('input')].find((i) => i.autocomplete === 'username'); e.value = 'alex@example.com'; e.dispatchEvent(new Event('input')); });
     await sleep(300);
     await l.shot(`${D}/login-${theme}.png`);
+    if (theme === 'dark') { await l.eval(() => document.querySelector('button.region').click()); await sleep(300); await l.shot(`${D}/login-region.png`); await l.eval(() => document.querySelector('button.region').click()); }
     if (theme === 'dark') {
       await l.eval(() => [...document.querySelectorAll('.login-foot .menu button')][0].click());
       await l.eval(() => document.querySelector('form.login button.primary').click()); // Continue with no password: on to step 2

@@ -1383,6 +1383,32 @@ assert.match(inpageSource, /addEventListener\('click', async \(e\) => \{[^}]*ele
   // Steam Guard codes
   assert.match((await bw.totp('steam://JBSWY3DPEHPK3PXP')).code, /^[23456789BCDFGHJKMNPQRTVWXY]{5}$/);
   console.log('vault tab: generator, Markdown, templates, Watchtower, imports, exports, item requests and offline queue ok');
+{ // Log in with passkey: the PRF result opens the private key, which opens the vault key (as Bitwarden's web vault makes them)
+  const prf = nodeCrypto.randomBytes(32), userKey = new Uint8Array(nodeCrypto.randomBytes(64));
+  const kp = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-1' }, true, ['encrypt', 'decrypt']);
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey));
+  const encPriv = await bw.encrypt(pkcs8, await bw.stretch(new Uint8Array(prf)));
+  const encUser = `4.${bw.b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, kp.publicKey, userKey)))}`;
+  const claims = Buffer.from(JSON.stringify({ sub: 'u1', email: 'pk@site.example' })).toString('base64url');
+  const was = globalThis.fetch, asked = [];
+  globalThis.fetch = async (u, o) => {
+    asked.push([String(u), o?.body && String(o.body)]);
+    const body = String(u).endsWith('/connect/token')
+      ? { access_token: `x.${claims}.x`, refresh_token: 'r', expires_in: 3600, Key: '2.a|b|c', UserDecryptionOptions: { WebAuthnPrfOption: { EncryptedPrivateKey: encPriv, EncryptedUserKey: encUser } } }
+      : { kdf: 0, kdfIterations: 600000 };
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+  try {
+    const r = await bw.passkeyLogin('https://vault.example', 'tok', { id: 'c' }, new Uint8Array(prf), 'dev');
+    assert.equal(bw.b64(r.userKey), bw.b64(userKey));
+    assert.equal(r.email, 'pk@site.example');
+    const f = new URLSearchParams(asked[0][1]);
+    assert.deepEqual([f.get('grant_type'), f.get('token'), f.get('deviceResponse')], ['webauthn', 'tok', '{"id":"c"}']);
+    await assert.rejects(bw.passkeyLogin('https://vault.example', 'tok', { id: 'c' }, null, 'dev'), /encryption turned on/);
+    assert.equal(bw.b64(await bw.loginPrfSalt()), bw.b64(new Uint8Array(nodeCrypto.createHash('sha256').update('passwordless-login').digest())));
+  } finally { globalThis.fetch = was; }
+  console.log('passkey login (PRF) ok');
+}
 }
 
 if (!process.argv.includes('--integration')) process.exit(0);

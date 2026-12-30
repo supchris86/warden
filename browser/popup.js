@@ -210,6 +210,7 @@ async function start() {
   if (mode === 'save' && (!accounts.length || !unlocked().length)) return closeSave();
   // the popup closes when you go and read the mail with the code: carry on where that login was
   const waiting = !mode && Date.now() - s.login?.at < CODE_LASTS && s.login;
+  if (mode === 'login') return altLoginView(modeKey);
   if (!accounts.length) return loginView(waiting);
   if (!unlocked().length) return waiting ? loginView(waiting) : unlockView();
   const loading = loadVaults(await session.get(null)); // not s: another window may have synced since
@@ -420,6 +421,127 @@ const CODE_LASTS = 5 * 60e3; // what Bitwarden gives an emailed code
 // Two steps, laid out like Bitwarden's: your email first (with the server picked at the bottom: bitwarden.com,
 // bitwarden.eu or your own), then the master password, then a two-step code if the account asks for one.
 const REGIONS = [['https://vault.bitwarden.com', 'bitwarden.com'], ['https://vault.bitwarden.eu', 'bitwarden.eu']];
+/** A login that worked (master password, passkey or single sign-on): the vault is added, or the same one updated in place. */
+async function addLoggedIn(srv, mail, r) {
+  const old = accounts.find((a) => a.server === srv && a.email.toLowerCase() === mail.toLowerCase());
+  const fields = { kdf: r.kdf, protectedKey: r.protectedKey, tokens: r.tokens, ...(r.twoFactorToken && { twoFactorToken: r.twoFactorToken }) };
+  const a = old || { id: newId(), server: srv, email: mail, label: mail, ...fields }; // named after its email; rename it in Vaults
+  await (old ? update(old, fields) : updateAccounts((list) => [...list, a]));
+  await setKey(a, r.userKey);
+  await syncAccount(a);
+  merge();
+  return a;
+}
+
+// --- Log in with passkey and Use single sign-on: in their own small window (#login=passkey / #login=sso), since the
+// toolbar popup closes as soon as another tab takes the focus. The passkey is asked for in a tab of your server's web
+// vault (a passkey only answers its own site); single sign-on ends at the web vault's sso-connector page, read here.
+function openLoginWindow(kind, draft) {
+  session.set({ loginDraft: { ...draft, at: Date.now() } }).then(() => chrome.windows.create({ url: chrome.runtime.getURL(`popup.html#login=${kind}`), type: 'popup', width: 400, height: 640, focused: true }))
+    .catch((e) => status(e.message));
+  if (!mode) window.close();
+}
+const b64uToBytes = (v) => bw.unb64(String(v).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(v).length + 3) % 4));
+async function serverTab(server, path = '/') {
+  const tab = await chrome.tabs.create({ url: `${server}${path}`, active: true });
+  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  for (let i = 0; i < 150; i++) { const t = await chrome.tabs.get(tab.id).catch(() => null); if (!t) throw new Error('The tab was closed'); if (t.status === 'complete') break; await new Promise((ok) => setTimeout(ok, 200)); }
+  return tab;
+}
+async function altLoginView(kind) {
+  const { loginDraft: d } = await session.get('loginDraft');
+  if (!d?.server || Date.now() - d.at > 15 * 60e3) return loginView();
+  if (!st.deviceId) await local.set({ deviceId: (st.deviceId = crypto.randomUUID()) });
+  const err = h('p', { className: 'err' }), host = (() => { try { return new URL(d.server).host; } catch { return d.server; } })();
+  const done = async (a) => {
+    await session.remove('loginDraft');
+    render(title('Warden'), h('div', { className: 'altdone' }, icon('shield'), h('h2', {}, 'Vault added'), h('p', { className: 'muted' }, `${a.email} is ready. Open Warden from the toolbar.`)),
+      h('button', { className: 'primary wide', onclick: () => window.close() }, 'Close'));
+    setTimeout(() => window.close(), 2500);
+  };
+  if (kind === 'passkey') {
+    const go = h('button', { className: 'primary wide' }, icon('key'), 'Use my passkey');
+    const start = () => run(go, err, async () => {
+      const { options, token } = await bw.passkeyOptions(d.server);
+      const salt = bw.b64(await bw.loginPrfSalt());
+      const tab = await serverTab(d.server);
+      let res;
+      try {
+        [{ result: res }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', args: [options, salt], func: async (o, saltB64) => {
+          const buf = (v) => Uint8Array.from(atob(String(v).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(v).length + 3) % 4)), (c) => c.charCodeAt(0));
+          const u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          try {
+            const c = await navigator.credentials.get({ publicKey: { challenge: buf(o.challenge), rpId: o.rpId, timeout: o.timeout || 60000, userVerification: o.userVerification || 'required',
+              allowCredentials: (o.allowCredentials || []).map((x) => ({ type: 'public-key', id: buf(x.id), transports: x.transports })),
+              extensions: { prf: { eval: { first: buf(saltB64.replace(/\+/g, '-').replace(/\//g, '_')) } } } } });
+            const prf = c.getClientExtensionResults().prf?.results?.first;
+            return { assertion: { id: c.id, rawId: u(c.rawId), type: c.type, extensions: {}, response: { authenticatorData: u(c.response.authenticatorData),
+              clientDataJSON: u(c.response.clientDataJSON), signature: u(c.response.signature), userHandle: c.response.userHandle ? u(c.response.userHandle) : null } }, prf: prf ? u(prf) : null };
+          } catch (e) { return { error: e.name === 'NotAllowedError' ? 'Cancelled, or no passkey for this site' : e.message }; }
+        } });
+      } finally { chrome.tabs.remove(tab.id).catch(() => {}); chrome.windows.getCurrent?.().then((w) => chrome.windows.update(w.id, { focused: true })).catch(() => {}); }
+      if (!res || res.error) throw new Error(res?.error || 'The passkey didn\'t answer');
+      const r = await bw.passkeyLogin(d.server, token, res.assertion, res.prf && b64uToBytes(res.prf), st.deviceId);
+      await done(await addLoggedIn(d.server, r.email, r));
+    });
+    render(title('Log in with passkey'),
+      h('p', { className: 'muted' }, `Warden opens ${host} in a tab, where your browser or Windows asks for the passkey you saved for your account. The passkey needs encryption turned on (web vault: Settings > Security > Login with passkey).`),
+      go, err, h('button', { className: 'link', onclick: () => window.close() }, 'Cancel'));
+    go.onclick = start;
+    return;
+  }
+  // single sign-on: the organization's identifier, its sign-in page in a tab, then the master password
+  const ident = h('input', { required: true, value: d.sso || '', placeholder: 'your-organization', 'aria-label': 'SSO identifier' });
+  const go = h('button', { className: 'primary wide' }, 'Log in');
+  const form = h('form', { className: 'login', onsubmit: (e) => { e.preventDefault(); run(go, err, async () => {
+    const id = ident.value.trim();
+    await local.set({ ssoIdentifier: id });
+    const redirect = `${d.server}/sso-connector.html`;
+    const { url, verifier, state } = await bw.ssoStart(d.server, id, redirect);
+    let tab; // the listeners first: the identity server may redirect before the tab is even returned
+    const code = await new Promise((ok, no) => {
+      const early = [];
+      const seen = (tabId, info) => {
+        if (!tab) return early.push([tabId, info]);
+        if (tabId !== tab.id || !info.url?.startsWith(redirect)) return;
+        stop();
+        const q = new URL(info.url).searchParams;
+        if (q.get('state') !== state) return no(new Error('The sign-in answered for another request; try again'));
+        q.get('code') ? ok(q.get('code')) : no(new Error(q.get('error_description') || q.get('error') || 'Single sign-on didn\'t finish'));
+      };
+      const gone = (tabId) => tabId === tab.id && (stop(), no(new Error('The sign-in tab was closed')));
+      const stop = () => { chrome.tabs.onUpdated.removeListener(seen); chrome.tabs.onRemoved.removeListener(gone); };
+      chrome.tabs.onUpdated.addListener(seen); chrome.tabs.onRemoved.addListener(gone);
+      chrome.tabs.create({ url, active: true }).then(async (t) => {
+        tab = t;
+        chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+        for (const [id, info] of early) seen(id, info);
+        const now = await chrome.tabs.get(t.id).catch(() => null);
+        if (now?.url?.startsWith(redirect)) seen(t.id, { url: now.url });
+      }, (e) => { stop(); no(e); });
+    });
+    chrome.tabs.remove(tab.id).catch(() => {});
+    chrome.windows.getCurrent?.().then((w) => chrome.windows.update(w.id, { focused: true })).catch(() => {});
+    const r = await bw.ssoLogin(d.server, code, verifier, redirect, st.deviceId);
+    masterStep({ ...r, email: r.email || d.email });
+  }); } }, field('SSO identifier', ident), go, err);
+  const masterStep = (r) => {
+    const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
+    const btn = h('button', { className: 'primary wide' }, 'Unlock');
+    const e2 = h('p', { className: 'err' });
+    render(title('Single sign-on'), h('p', { className: 'muted' }, `Signed in as ${r.email}. Your organization keeps your vault locked with your master password: enter it to open it.`),
+      h('form', { className: 'login', onsubmit: (e) => { e.preventDefault(); run(btn, e2, async () => {
+        const userKey = await bw.unlock(pw.value, r.email, r.kdf, r.protectedKey);
+        await done(await addLoggedIn(d.server, r.email, { ...r, userKey }));
+      }); } }, field('Master password', pw), btn, e2));
+    pw.focus();
+  };
+  render(title('Use single sign-on'), h('p', { className: 'muted' }, `Enter your organization's SSO identifier for ${host}. Its sign-in page opens in a tab.`), form,
+    h('button', { className: 'link', onclick: () => window.close() }, 'Cancel'));
+  ident.value ||= (await local.get('ssoIdentifier')).ssoIdentifier || '';
+  ident.focus();
+}
+
 function loginView(waiting) {
   if (mode === 'save') return closeSave();
   const remembered = st.rememberEmail ?? null;
@@ -468,12 +590,7 @@ function loginView(waiting) {
       if (cancelled) return;
       if (cancel) cancel.disabled = true; // the vault is being added
       await session.remove('login');
-      const fields = { kdf: r.kdf, protectedKey: r.protectedKey, tokens: r.tokens, ...(r.twoFactorToken && { twoFactorToken: r.twoFactorToken }) };
-      const a = old || { id: newId(), server: srv, email: mail, label: mail, ...fields }; // named after its email; rename it in Vaults
-      await (old ? update(old, fields) : updateAccounts((list) => [...list, a]));
-      await setKey(a, r.userKey);
-      await syncAccount(a);
-      merge();
+      await addLoggedIn(srv, mail, r);
       vaultView();
     } catch (e) {
       if (cancelled) return;
@@ -538,11 +655,22 @@ function loginView(waiting) {
     who.replaceChildren(h('span', { className: 'dim' }, 'Logging in as '), h('b', {}, email.value.trim()), h('span', { className: 'dim' }, ` on ${regionName() === 'self-hosted' ? (() => { try { return new URL(server.value.trim()).host; } catch { return 'your server'; } })() : regionName()} · `),
       notYou);
     btn.textContent = step === 1 ? 'Continue' : 'Log in with master password';
+    alt.hidden = step !== 1;
     foot.hidden = step !== 1;
     paintRegion();
   }
+  // Bitwarden's other two ways in, on the first step
+  const draft = () => {
+    const srv = server.value.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[^\s/]+/i.test(srv)) { selfHosted = true; paint(); err.textContent = 'Enter your server\'s address, starting with https://'; server.focus(); return null; }
+    local.set({ loginServer: (st.loginServer = srv) }).catch(() => {});
+    return { server: srv, email: email.value.trim() };
+  };
+  const alt = h('div', { className: 'altlogin' }, h('p', { className: 'or' }, h('span', {}, 'or')),
+    h('button', { type: 'button', className: 'wide alt', onclick: () => { const d = draft(); if (d) openLoginWindow('passkey', d); } }, icon('key'), 'Log in with passkey'),
+    h('button', { type: 'button', className: 'wide alt', onclick: () => { const d = draft(); if (d) openLoginWindow('sso', d); } }, icon('users'), 'Use single sign-on'));
   const form = h('form', { className: 'login', onsubmit: (e) => { e.preventDefault(); if (step === 1) next(); else submit(); } },
-    who, serverField, step1, step2, btn, err);
+    who, serverField, step1, step2, btn, alt, err);
   render(h('div', { className: 'login-top' }, h('span', { className: 'brand' }, brandMark(), 'Warden'), cancel || themeButton()),
     h('h1', { className: 'login-title' }, accounts.length ? 'Add a vault' : 'Log in'), form, foot);
   paint();
