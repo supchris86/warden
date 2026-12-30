@@ -30,10 +30,10 @@ object BiometricPrompts {
     }
 
     /** Unlocks with a fingerprint or face. False when there's nothing to unlock with (set up again with the password). */
-    fun unlock(activity: FragmentActivity, warden: Warden, onOk: () -> Unit = {}): Boolean {
+    fun unlock(activity: FragmentActivity, warden: Warden, onOk: () -> Unit = {}, onFail: () -> Unit = {}): Boolean {
         val cipher = Biometric.cipherToUnlock(activity) ?: return false
         prompt(activity, "Unlock Warden", null, BiometricPrompt.CryptoObject(cipher),
-            onOk = { r -> r.cryptoObject?.cipher?.let { warden.unlockWithBiometric(it); onOk() } }, onFail = {})
+            onOk = { r -> r.cryptoObject?.cipher?.let { warden.unlockWithBiometric(it); onOk() } ?: onFail() }, onFail = onFail)
         return true
     }
 
@@ -50,7 +50,9 @@ object BiometricPrompts {
     private fun prompt(activity: FragmentActivity, title: String, subtitle: String?, crypto: BiometricPrompt.CryptoObject,
                        onOk: (BiometricPrompt.AuthenticationResult) -> Unit, onFail: () -> Unit) {
         val info = BiometricPrompt.PromptInfo.Builder().setTitle(title).apply { subtitle?.let(::setSubtitle) }
-            .setNegativeButtonText("Use master password").setAllowedAuthenticators(BIOMETRIC_STRONG).build()
+            .setNegativeButtonText("Use master password").setAllowedAuthenticators(BIOMETRIC_STRONG)
+            // Face unlock signs straight in once it sees you, without a Confirm button to press.
+            .setConfirmationRequired(false).build()
         BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onOk(result)
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onFail()

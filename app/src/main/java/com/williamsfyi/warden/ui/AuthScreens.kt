@@ -6,6 +6,8 @@ package com.williamsfyi.warden.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -258,11 +260,17 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val life by owner.lifecycle.currentStateFlow.collectAsState()
+    // While the fingerprint or face prompt is up (or about to be), the screen just says so: no fields or buttons.
+    // Cancelling it, or a failed check, brings the password (or PIN) back.
+    var waiting by remember(s.email, s.server) { mutableStateOf(bio && activity != null && s.error == null && warden.opensWithBiometric) }
+    androidx.compose.runtime.LaunchedEffect(s.error) { if (s.error != null) waiting = false }
     androidx.compose.runtime.LaunchedEffect(life, due, s.email, s.server) {
         if (life == androidx.lifecycle.Lifecycle.State.RESUMED && due && bio && activity != null && s.error == null && warden.opensWithBiometric) {
             due = false
+            waiting = true
             kotlinx.coroutines.delay(120)
-            bio = BiometricPrompts.unlock(activity, warden)
+            bio = BiometricPrompts.unlock(activity, warden, onFail = { waiting = false })
+            if (!bio) waiting = false
         }
     }
     AuthFrame {
@@ -272,7 +280,10 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
         Text(s.email, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
         Text(s.server.removePrefix("https://"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(28.dp))
-        if (usePin) {
+        if (waiting) {
+            BiometricWaiting()
+            TextButton(onClick = { waiting = false }, modifier = Modifier.padding(top = 20.dp)) { Text(if (usePin) "Use PIN" else "Use master password") }
+        } else if (usePin) {
             OutlinedTextField(pinCode, { if (it.all(Char::isDigit) && it.length <= 12) pinCode = it }, label = { Text("PIN") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
@@ -286,9 +297,9 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
             BusyButton("Unlock", s.busy, go)
             if (warden.pinEnabled) TextButton(onClick = { usePin = true }) { Text("Use PIN") }
         }
-        if (bio && activity != null) {
+        if (bio && activity != null && !waiting) {
             Spacer(Modifier.height(8.dp))
-            androidx.compose.material3.OutlinedButton(onClick = { bio = BiometricPrompts.unlock(activity, warden) },
+            androidx.compose.material3.OutlinedButton(onClick = { waiting = true; bio = BiometricPrompts.unlock(activity, warden, onFail = { waiting = false }); if (!bio) waiting = false },
                 modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Icon(Icons.Rounded.Fingerprint, null); Spacer(Modifier.size(8.dp)); Text("Unlock with biometrics")
             }
@@ -353,4 +364,21 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** "Looking for you": a softly pulsing fingerprint while the system's fingerprint or face check runs. */
+@Composable
+private fun BiometricWaiting() {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "bio")
+    val scale by pulse.animateFloat(0.92f, 1.06f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween<Float>(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "scale")
+    androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.size(96.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) { Icon(Icons.Rounded.Fingerprint, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(52.dp)) }
+        Text("Looking for your face or fingerprint…", style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+    }
 }

@@ -97,7 +97,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 **Security**
 - **Unlocking**: biometric unlock (Android Keystore), a PIN (Argon2id; five wrong tries removes it), and auto-lock after a time you choose.
 - **Straight to the fingerprint**: when you unlocked with your fingerprint (or face) last time, Warden opens with that
-  prompt already showing, each time you come back to it. Turn it off in Settings, Security.
+  prompt already showing, each time you come back to it, with nothing to tap: face unlock signs straight in without a
+  Confirm button, and the lock screen only shows the password if you cancel. Turn it off in Settings, Security.
 - **Master password re-prompt** for items marked to ask for it.
 - **Travel mode** (Settings, Protection): before a trip, keep only the folders you choose on this phone. Everything else
   is removed from it (not hidden): it isn't in the sealed vault copy, search, autofill or exports. Nothing on the screen
@@ -255,6 +256,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.11.2 | Hands-free unlock: no buttons while the fingerprint or face check runs, and no Confirm after face unlock |
 | 0.11.1 | Opens straight to the fingerprint prompt when you used it last time; backups to a WebDAV server too |
 | 0.11.0 | Works offline; breach alerts; 2-step codes on your watch; one-tap password change; travel mode; automatic backups |
 | 0.10.1 | The main screen is called Vault instead of Home |
