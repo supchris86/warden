@@ -3552,6 +3552,22 @@ test('sign-in options: the login screen offers a passkey and single sign-on; sin
   await p.close();
 });
 
+test('popup: with less room than 590px (a zoomed browser) the tabbed screens fit the window; only the list scrolls', async () => {
+  const p = await popupTab();
+  await until('the vault', () => has(p, 'nav.tabs'));
+  const fit = await p.eval(() => {
+    Object.defineProperty(window, 'innerHeight', { value: 480, configurable: true });
+    dispatchEvent(new Event('resize'));
+    const nav = document.querySelector('nav.tabs').getBoundingClientRect();
+    return { app: document.getElementById('app').getBoundingClientRect().height, navBottom: nav.bottom };
+  });
+  assert.equal(fit.app, 480);
+  assert.ok(fit.navBottom <= 480, `the tabs stay in the window (${fit.navBottom})`);
+  await button(p, 'Settings');
+  assert.equal(await p.eval(() => document.getElementById('app').getBoundingClientRect().height), 480, 'other tabs too');
+  await p.close();
+});
+
 test('vault tab: archive, trash, restore, favorites and folders', async () => {
   const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
   const p = await appTab();

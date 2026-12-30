@@ -400,3 +400,4 @@ button.alt .i { width: 18px; height: 18px; color: var(--primary); }
 .altdone { display: grid; justify-items: center; gap: 6px; margin: 30px 0 20px; text-align: center; }
 .altdone .i { width: 44px; height: 44px; color: var(--primary); }
 .altdone h2 { margin: 6px 0 0; }
+html:has(main#app.tabbed), html:has(main#app.tabbed) body { overflow: hidden; }

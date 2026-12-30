@@ -32,7 +32,7 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 const present = (kids) => kids.flat().filter((k) => k != null && k !== false && k !== '' && k !== 0); // `n && node` children
-const render = (...kids) => { app.className = ''; app.replaceChildren(...present(kids)); }; // which would print the others as "false" or "null"
+const render = (...kids) => { app.className = ''; if (app.style) app.style.height = ''; app.replaceChildren(...present(kids)); }; // which would print the others as "false" or "null"
 const field = (label, el) => h('label', {}, label, el);
 const brandMark = () => h('img', { className: 'mark', src: 'icons/48.png', alt: '' });
 const title = (text) => h('h1', {}, h('span', {}, brandMark(), text), themeButton());
@@ -1046,7 +1046,15 @@ function tabs(on) {
     t('send', 'Send', () => { chrome.runtime.sendMessage({ wardenOpen: 'view=send' }).catch(() => {}); if (!mode) window.close(); }), t('gear', 'Settings', settingsView));
 }
 /** A tabbed screen fills the popup: header and tabs stay put, the middle scrolls. */
-const renderTabbed = (...kids) => { render(...kids); app.className = 'tabbed'; };
+const renderTabbed = (...kids) => { render(...kids); app.className = 'tabbed'; fitTabbed(); };
+// The tabbed screens are 590px tall, but a zoomed browser (or a smaller window) has less room: Chrome caps the popup at
+// 600 device pixels, so at 125% zoom the page would scroll as a whole, tabs and all. Fit the window's height instead.
+function fitTabbed() {
+  if (app.className !== 'tabbed') return;
+  const room = globalThis.innerHeight || 0;
+  app.style.height = room >= 300 && room < 590 ? `${room}px` : '';
+}
+globalThis.addEventListener?.('resize', fitTabbed);
 
 function vaultView() {
   if (mode === 'save' && !sv) return closeSave();

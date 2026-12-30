@@ -262,6 +262,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.5.1 | The popup fits a zoomed browser: the tabs stay at the bottom and only the list scrolls, instead of the whole window |
 | 0.5.0 | **Log in with passkey** (WebAuthn with PRF: opens the vault without the master password) and **Use single sign-on** (your organization's sign-in page, then the master password) on the login screen |
 | 0.4.1 | **Fill assist**: built-in rules for sign-in pages (Google, Microsoft, Apple, Amazon, GitHub and more), including their 2-step code fields |
 | 0.4.0 | Settings pages like Bitwarden's: **Account security** (Windows Hello and PIN, session timeout and timeout action, devices, fingerprint phrase, two-step login, change master password), **Autofill** (default password manager, suggestions under card and address fields, shortcut, autofill on page load, context menu, copy 2-step code, clear clipboard, default URI match, blocked domains) and **Notifications** (passkeys, add and update logins, excluded domains) |
