@@ -66,8 +66,8 @@ its more menu. Search works inside the chosen type; × clears it.
 </p>
 
 - **Signing in** takes two steps: your email (with **Remember email**), then your master password, then a two-step code
-  if the account asks for one. Pick the server with **Accessing:** at the bottom: bitwarden.com, bitwarden.eu or
-  self-hosted (which asks for your server's address). **Not you?** goes back to the email. A new vault is named after its email; rename it in **Vaults**.
+  if the account asks for one. Pick the server with **Accessing:** at the bottom: self-hosted (the default, with a box
+  for your server's address), bitwarden.com or bitwarden.eu. The last server you signed in to is filled in next time. **Not you?** goes back to the email. A new vault is named after its email; rename it in **Vaults**.
 
 - **Search and fill** your logins. Click a login field and that site's logins show in a menu right under it.
   **Ctrl+Shift+L** (Cmd+Shift+L on a Mac) fills the top one without opening the popup.
@@ -220,6 +220,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.3.2 | Sign-in starts on **self-hosted** with the server address box showing; bitwarden.com and bitwarden.eu are in the Accessing: menu |
 | 0.3.1 | **Type** filter on the popup's Vault screen: Logins, Cards, Identities, Secure notes and SSH keys with counts, a copy menu for each type, fill for cards and identities |
 | 0.3.0 | The popup's Vault screen redesigned: large title with Add, full vault, Lock and your account; search with Sync; Autofill suggestions and All items as cards with website icons and copy and more menus; Vault, Generator, Send and Settings tabs |
 | 0.2.3 | Sign-in has no label box: a new vault is named after its email (rename it in Vaults) |

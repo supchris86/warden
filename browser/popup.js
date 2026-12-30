@@ -422,7 +422,7 @@ const REGIONS = [['https://vault.bitwarden.com', 'bitwarden.com'], ['https://vau
 function loginView(waiting) {
   if (mode === 'save') return closeSave();
   const remembered = st.rememberEmail ?? null;
-  const server = h('input', { value: waiting ? waiting.server : accounts.at(-1)?.server || st.loginServer || 'https://vault.bitwarden.com', required: true, placeholder: 'https://vault.example.com', inputMode: 'url' });
+  const server = h('input', { value: waiting ? waiting.server : accounts.at(-1)?.server || st.loginServer || '', required: true, placeholder: 'https://vault.example.com', inputMode: 'url' });
   const email = h('input', { value: waiting ? waiting.email : remembered || '', inputMode: 'email', required: true, autocomplete: 'username' }); // not type=email: that refuses letters like ł
   const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
   const code = h('input', { autocomplete: 'one-time-code' });
