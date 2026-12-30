@@ -264,13 +264,16 @@ private fun LockScreen(warden: Warden, s: Screen.Locked) {
     // Cancelling it, or a failed check, brings the password (or PIN) back.
     var waiting by remember(s.email, s.server) { mutableStateOf(bio && activity != null && s.error == null && warden.opensWithBiometric) }
     androidx.compose.runtime.LaunchedEffect(s.error) { if (s.error != null) waiting = false }
-    androidx.compose.runtime.LaunchedEffect(life, due, s.email, s.server) {
+    // Not keyed on `due`: clearing it must not restart (and so cancel) this before the prompt opens.
+    androidx.compose.runtime.LaunchedEffect(life, s.email, s.server) {
         if (life == androidx.lifecycle.Lifecycle.State.RESUMED && due && bio && activity != null && s.error == null && warden.opensWithBiometric) {
             due = false
             waiting = true
-            kotlinx.coroutines.delay(120)
-            bio = BiometricPrompts.unlock(activity, warden, onFail = { waiting = false })
-            if (!bio) waiting = false
+            // Posted to the window, so nothing in Compose can cancel it once it's on its way.
+            activity.window.decorView.post {
+                bio = BiometricPrompts.unlock(activity, warden, onFail = { waiting = false })
+                if (!bio) waiting = false
+            }
         }
     }
     AuthFrame {

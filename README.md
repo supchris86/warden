@@ -256,6 +256,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.11.3 | Fix: the fingerprint or face prompt really does open by itself on the lock screen |
 | 0.11.2 | Hands-free unlock: no buttons while the fingerprint or face check runs, and no Confirm after face unlock |
 | 0.11.1 | Opens straight to the fingerprint prompt when you used it last time; backups to a WebDAV server too |
 | 0.11.0 | Works offline; breach alerts; 2-step codes on your watch; one-tap password change; travel mode; automatic backups |
