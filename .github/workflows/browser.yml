@@ -1,0 +1,44 @@
+# Warden for Brave: the offline checks, the extension driven in Chrome (Brave's engine) against a fake vault server and
+# fake sites, and the zip to load unpacked in Brave, attached to a draft release.
+name: Browser extension
+
+on:
+  pull_request:
+    paths: ['browser/**', '.github/workflows/browser.yml']
+  push:
+    branches: [main]
+    paths: ['browser/**', '.github/workflows/browser.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: browser
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Offline tests
+        run: node test.mjs
+      - name: Build
+        run: sh pack.sh && node test.mjs --package
+      - name: The extension in Chrome
+        run: |
+          CHROME=$(which google-chrome) node test-browser.mjs
+          CHROME=$(which google-chrome) V2=1 node test-browser.mjs
+      - name: Attach the zip to a draft release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' manifest.json)
+          T="brave-v$V"
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --draft --title "Warden for Brave $V" --notes "Unzip, then Load unpacked at brave://extensions." --target "$GITHUB_SHA"
+          gh release upload "$T" dist/warden-$V-brave.zip --clobber

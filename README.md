@@ -45,6 +45,7 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - [How Warden keeps your vault safe](#how-warden-keeps-your-vault-safe)
 - [Autofill and passkeys](#autofill-and-passkeys)
 - [Sign-in approvals](#sign-in-approvals)
+- [Warden for Brave](#warden-for-brave)
 - [Building](#building)
 - [Project layout](#project-layout)
 - [Version history](#version-history)
@@ -277,6 +278,15 @@ and the fingerprint phrase, plus **Approve** and **Deny**.
   your unlocked phone could approve a sign-in, though they'd still need your email and the request on their screen.
   Signing out deletes the copy.
 
+## Warden for Brave
+
+A browser extension for Brave (or any Chromium browser) with Warden's look: Geist, slate and cyan, rounded cards. It
+searches and fills your logins, shows 2-step codes, saves and signs in with passkeys, offers to save new logins and lets
+you add and edit them, for one or more vaults. Install it from the latest **Warden for Brave** release (Load unpacked at
+`brave://extensions`). Details, screenshots and tests: [browser/README.md](browser/README.md).
+
+<img src="browser/screenshots/popup-dark.png" width="300" alt="Warden for Brave popup">
+
 ## Building
 
 You need JDK 25 and the Android SDK with platform 37.2.
@@ -342,6 +352,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 - **Warden**: GPL-3.0 (see [LICENSE](LICENSE)).
 - **Geist** by Vercel: SIL Open Font License 1.1 (`app/src/main/assets/GEIST_LICENSE.txt`).
+- **Warden for Brave** (`browser/`): built on [BW Lite](https://github.com/yowmamasita/bw-lite) by Ben Adrian Sarmiento, MIT.
 - **EFF large wordlist**: CC BY 3.0 US.
 - **ZXing core**: Apache 2.0.
 - **Bouncy Castle**: MIT-style. **OkHttp**, **AndroidX**, **Compose**: Apache 2.0.

@@ -6,7 +6,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths-ignore: ['pebble/**', '.github/workflows/wrist-key.yml']
+    paths-ignore: ['pebble/**', 'browser/**', '.github/workflows/wrist-key.yml', '.github/workflows/browser.yml']
   workflow_dispatch:
 
 permissions:
