@@ -6,13 +6,30 @@
 
 Warden is a password manager for people who run their own Vaultwarden. It's written in Kotlin with Jetpack Compose and set in the Geist font. It talks only to your server, and everything stays encrypted on the phone until you unlock it.
 
+**Highlights**
+
+- **Works offline**: add and edit items with no connection; changes sync when your server is back.
+- **Watchtower**: one security score, with exposed, reused and weak passwords, missing 2-step logins, http:// sites,
+  expiring cards and duplicates, plus breach alerts in the background.
+- **Hands-free unlock**: opens straight to your fingerprint or face, with nothing to tap.
+- **Passkeys and autofill** everywhere, with a fallback for apps that ignore Android's autofill, and identities for
+  address and sign-up forms.
+- **Travel mode**: keep only chosen folders on the phone while you travel.
+- **Moving between apps**: Credential Exchange with other password managers, imports from 1Password, LastPass and
+  Keeper, and encrypted, password-protected or CSV exports.
+- **Automatic encrypted backups** to a folder or a WebDAV server (Nextcloud, Synology…).
+- **1Password-style extras**: ready-made item types (Wi-Fi, bank account, passport…), Large Type, share by link, a
+  Quick Access search widget.
+- **Built for self-hosting**: several accounts and servers, Tailscale, client certificates (mutual TLS), sign-in
+  approvals, archive, email aliases, file Sends and 2-step codes on your watch.
+
 > Warden is an independent project. It isn't made by, endorsed by, or affiliated with Bitwarden, Inc. or the Vaultwarden project.
 
 ## Screenshots
 
 <table align="center">
   <tr><td align="center"><img src="docs/screenshots/1-home.png" width="240" alt="Vault"><br><sub>Vault</sub></td><td align="center"><img src="docs/screenshots/4-item.png" width="240" alt="An item"><br><sub>An item</sub></td><td align="center"><img src="docs/screenshots/3-codes.png" width="240" alt="2-step codes"><br><sub>2-step codes</sub></td></tr>
-  <tr><td align="center"><img src="docs/screenshots/2-list.png" width="240" alt="All items"><br><sub>All items</sub></td><td align="center"><img src="docs/screenshots/6-generator.png" width="240" alt="Generator"><br><sub>Generator</sub></td><td align="center"><img src="docs/screenshots/9-health.png" width="240" alt="Password health"><br><sub>Password health</sub></td></tr>
+  <tr><td align="center"><img src="docs/screenshots/2-list.png" width="240" alt="All items"><br><sub>All items</sub></td><td align="center"><img src="docs/screenshots/6-generator.png" width="240" alt="Generator"><br><sub>Generator</sub></td><td align="center"><img src="docs/screenshots/9-health.png" width="240" alt="Watchtower"><br><sub>Watchtower</sub></td></tr>
   <tr><td align="center"><img src="docs/screenshots/5-settings.png" width="240" alt="Settings"><br><sub>Settings</sub></td><td align="center"><img src="docs/screenshots/8-locked.png" width="240" alt="Locked"><br><sub>Locked</sub></td><td align="center"><img src="docs/screenshots/7-signin.png" width="240" alt="Sign in"><br><sub>Sign in</sub></td></tr>
 </table>
 
@@ -143,6 +160,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
    - Optional: turn on **Fallback autofill** for apps that ignore Android's autofill.
 5. Optional: add Warden's tiles from the Quick Settings edit screen (pull down twice, then the pencil).
 6. Moving from another password manager on the same phone? Settings → Import → **Another app on this phone**.
+7. Optional: add the **Warden search** widget to your home screen, or touch and hold Warden's icon for its shortcuts.
+8. Optional: in Settings → Protection, set up **Automatic backups** and look over **Breach alerts** and **Travel mode**.
 
 ## Client certificates (mutual TLS)
 
@@ -260,8 +279,9 @@ app/src/main/java/com/williamsfyi/warden/
   Biometric.kt  biometric key wrapping
   api/          Vaultwarden API, Tailscale DNS fallback, connection test, client certificates
   crypto/       KDFs, EncStrings, RSA, HKDF, TOTP
-  vault/        reading and writing items, generator, health, fingerprint,
-                imports, exports, Credential Exchange format, email aliases
+  vault/        reading and writing items, generator, Watchtower and breach alerts,
+                fingerprint, imports, exports, Credential Exchange format, email aliases,
+                item templates, offline changes, travel mode, password changes
   store/        Keystore-sealed files
   approvals/    sign-in approvals service, notification and its buttons
   autofill/     autofill service and its unlock / picker screen
@@ -269,6 +289,9 @@ app/src/main/java/com/williamsfyi/warden/
   exchange/     Credential Exchange: sending to and importing from other apps
   accessibility/ fallback autofill (accessibility service and its picker)
   tile/         Quick Settings tiles
+  quick/        Quick Access: the search widget and app shortcuts
+  watch/        2-step codes on your watch
+  backup/       automatic encrypted backups (folder, WebDAV)
   ui/           Compose screens
 ```
 
