@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import com.williamsfyi.warden.SecretClipboard
 import com.williamsfyi.warden.Warden
 import com.williamsfyi.warden.vault.Health
+import com.williamsfyi.warden.vault.Watchtower
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.size
 import com.williamsfyi.warden.vault.Send
 import com.williamsfyi.warden.vault.Vault
 import kotlinx.coroutines.Dispatchers
@@ -202,18 +205,20 @@ fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable
 fun HealthScreen(warden: Warden, vault: Vault, onOpen: (String) -> Unit, onBack: () -> Unit) {
-    val report = remember(vault) { Health.local(vault.items) }
     var exposed by remember { mutableStateOf<Map<String, Int>?>(null) }
+    var sites by remember { mutableStateOf<Set<String>>(emptySet()) }
     var checking by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    LaunchedEffect(Unit) { sites = withContext(Dispatchers.IO) { Watchtower.twoFactorSites(context) } }
+    val r = remember(vault, exposed, sites) { Watchtower.report(vault.items, exposed.orEmpty(), sites) }
     val byId = vault.items.associateBy { it.id }
-    ToolScaffold("Password health", onBack) { pad ->
+    ToolScaffold("Watchtower", onBack) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item { ScoreCard(r, exposed != null) }
             item {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${Health.logins(vault.items).size} logins checked on this phone.", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.padding(16.dp, 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (exposed == null) {
                         Button(enabled = !checking, onClick = {
                             checking = true
@@ -230,15 +235,49 @@ fun HealthScreen(warden: Warden, vault: Vault, onOpen: (String) -> Unit, onBack:
                 }
             }
             exposed?.let { ex ->
-                item { HealthHeader("Exposed (${ex.size})", "Found in data breaches. Change these first.") }
+                item { HealthHeader("Exposed passwords (${ex.size})", "Found in data breaches. Change these first.") }
                 items(ex.entries.toList(), key = { "x" + it.key }) { (id, n) -> byId[id]?.let { HealthRow(it.name, "Seen ${"%,d".format(n)} times", { onOpen(id) }) } }
             }
-            item { HealthHeader("Reused (${report.reused.values.sumOf { it.size }})", "The same password on more than one login.") }
-            report.reused.values.forEachIndexed { i, group ->
+            item { HealthHeader("Reused passwords (${r.reused.values.sumOf { it.size }})", "The same password on more than one login.") }
+            r.reused.values.forEachIndexed { i, group ->
                 items(group, key = { "r$i" + it.id }) { HealthRow(it.name, "Same password as ${group.size - 1} other${if (group.size > 2) "s" else ""}", { onOpen(it.id) }) }
             }
-            item { HealthHeader("Weak (${report.weak.size})", "Short or easy to guess.") }
-            items(report.weak, key = { "w" + it.id }) { HealthRow(it.name, it.login?.username.orEmpty(), { onOpen(it.id) }) }
+            item { HealthHeader("Weak passwords (${r.weak.size})", "Short or easy to guess.") }
+            items(r.weak, key = { "w" + it.id }) { HealthRow(it.name, it.login?.username.orEmpty(), { onOpen(it.id) }) }
+            item { HealthHeader("2-step login available (${r.inactive2fa.size})", if (sites.isEmpty()) "Loading the list of sites that offer it…" else "These sites offer authenticator codes. Turn them on there, then add the key to the item.") }
+            items(r.inactive2fa, key = { "t" + it.id }) { HealthRow(it.name, it.host.orEmpty(), { onOpen(it.id) }) }
+            item { HealthHeader("Unsecured websites (${r.unsecured.size})", "Saved with http://, so the password travels unencrypted. Use https:// if the site has it.") }
+            items(r.unsecured, key = { "u" + it.id }) { HealthRow(it.name, it.login?.uris?.firstOrNull { u -> Watchtower.isInsecure(u.uri) }?.uri.orEmpty(), { onOpen(it.id) }) }
+            item { HealthHeader("Expiring (${r.expiring.size})", "Cards that have expired or will within two months.") }
+            items(r.expiring, key = { "e" + it.first.id }) { (c, why) -> HealthRow(c.name, why, { onOpen(c.id) }) }
+            item { HealthHeader("Duplicates (${r.duplicates.sumOf { it.size }})", "More than one login for the same site and username. Keep one, archive or delete the rest.") }
+            r.duplicates.forEachIndexed { i, group ->
+                items(group, key = { "d$i" + it.id }) { HealthRow(it.name, "${it.login?.username.orEmpty()} · ${it.host.orEmpty()}", { onOpen(it.id) }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreCard(r: Watchtower.Report, checkedBreaches: Boolean) {
+    val color = when {
+        r.score >= 90 -> androidx.compose.ui.graphics.Color(0xFF43A047)
+        r.score >= 75 -> androidx.compose.ui.graphics.Color(0xFF7CB342)
+        r.score >= 50 -> androidx.compose.ui.graphics.Color(0xFFFFA000)
+        else -> MaterialTheme.colorScheme.error
+    }
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(16.dp)) {
+        androidx.compose.foundation.layout.Row(Modifier.padding(20.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center, modifier = Modifier.size(88.dp)) {
+                androidx.compose.material3.CircularProgressIndicator(progress = { r.score / 100f }, modifier = Modifier.size(88.dp), strokeWidth = 8.dp,
+                    color = color, trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                Text("${r.score}", style = MaterialTheme.typography.headlineMedium, color = color)
+            }
+            Column(Modifier.padding(start = 20.dp)) {
+                Text(r.label, style = MaterialTheme.typography.titleLarge)
+                Text("${r.logins} logins checked on this phone" + if (checkedBreaches) ", breaches included." else ". Check for exposed passwords to include breaches.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

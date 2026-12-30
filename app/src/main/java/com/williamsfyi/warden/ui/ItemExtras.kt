@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -147,4 +148,138 @@ fun ChangePasswordSection(warden: Warden, item: VaultItem) {
         text = { Text("If the site accepted it, save it now. The old password goes to this item's history.") },
         confirmButton = { TextButton(onClick = { ask = false; save() }) { Text("Yes, save it") } },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("Not yet") } })
+}
+
+/**
+ * Large Type (as in 1Password): the password in big letters, one character per box with its position underneath, to
+ * read across a room or type into a TV. Digits and symbols get their own colours, so 0/O and 1/l are easy to tell.
+ */
+@Composable
+fun LargeTypeDialog(value: String, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(16.dp), shape = RoundedCornerShape(28.dp),
+            onClick = onDismiss) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    value.forEachIndexed { i, c ->
+                        val color = when {
+                            c.isDigit() -> androidx.compose.ui.graphics.Color(0xFF42A5F5)
+                            c.isLetter() -> MaterialTheme.colorScheme.onSurface
+                            else -> androidx.compose.ui.graphics.Color(0xFFFFA726)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.size(width = 44.dp, height = 70.dp)
+                                .then(Modifier.padding(0.dp))) {
+                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(44.dp, 52.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(if (c == ' ') "␣" else c.toString(), color = color, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                        style = MaterialTheme.typography.headlineMedium)
+                                }
+                            }
+                            Text("${i + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Text("Tap to close", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+}
+
+/** What a shared item says: the parts someone needs, in plain words. */
+internal fun shareText(item: VaultItem, includeNotes: Boolean, includeTotp: Boolean): String = buildString {
+    appendLine(item.name)
+    item.login?.let { l ->
+        l.uris.forEach { u -> if (!u.uri.startsWith("androidapp://")) appendLine("Website: ${u.uri}") }
+        l.username?.takeIf { it.isNotEmpty() }?.let { appendLine("Username: $it") }
+        l.password?.takeIf { it.isNotEmpty() }?.let { appendLine("Password: $it") }
+        if (includeTotp) l.totp?.takeIf { it.isNotEmpty() }?.let { appendLine("2-step key: $it") }
+    }
+    item.card?.let { c ->
+        c.cardholderName?.let { appendLine("Name on card: $it") }; c.number?.let { appendLine("Number: $it") }
+        if (c.expMonth != null || c.expYear != null) appendLine("Expires: ${c.expMonth.orEmpty()}/${c.expYear.orEmpty()}")
+        c.code?.let { appendLine("Security code: $it") }
+    }
+    item.identity?.values?.forEach { (k, v) -> appendLine("$k: $v") }
+    item.fields.filter { it.type != 3 && it.value.isNotEmpty() }.forEach { appendLine("${it.name}: ${it.value}") }
+    if (includeNotes) item.notes?.takeIf { it.isNotBlank() }?.let { appendLine(); appendLine(it) }
+}.trimEnd()
+
+/**
+ * Share an item by link (as in 1Password): a copy of its details goes into a Send, encrypted on the phone with a key
+ * that's only in the link. It deletes itself after the time or number of views you pick. Changing the item later
+ * doesn't change what was shared.
+ */
+@Composable
+fun ShareItemDialog(warden: Warden, item: VaultItem, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var days by remember { mutableIntStateOf(1) }
+    var views by remember { mutableIntStateOf(1) }
+    var notes by remember { mutableStateOf(false) }
+    var totp by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf<String?>(null) }
+    val l = link
+    if (l != null) {
+        AlertDialog(onDismissRequest = onDismiss, title = { Text("Link ready") },
+            text = {
+                Column {
+                    Text("Anyone with this link can open it ${if (views == 1) "once" else "$views times"} in the next ${if (days == 1) "day" else "$days days"}." +
+                        if (password.isNotEmpty()) " They'll need the password too." else "", style = MaterialTheme.typography.bodyMedium)
+                    Text(l, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, l), "Share link"))
+                }) { Text("Share") }
+            },
+            dismissButton = {
+                TextButton(onClick = { SecretClipboard.copy(context, "Link", l, false, warden.clearClipboardSeconds); Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show() }) { Text("Copy") }
+            })
+        return
+    }
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Share “${item.name}”") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text("Makes a link to a copy of this item, encrypted on your phone. The key is only in the link.", style = MaterialTheme.typography.bodyMedium)
+                Text("Link works for", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1 to "1 day", 7 to "7 days", 30 to "30 days").forEach { (d, t) ->
+                        androidx.compose.material3.FilterChip(days == d, { days = d }, { Text(t) })
+                    }
+                }
+                Text("Can be opened", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1 to "Once", 5 to "5 times", 0 to "Any number").forEach { (v, t) ->
+                        androidx.compose.material3.FilterChip(views == v, { views = v }, { Text(t) })
+                    }
+                }
+                if (!item.notes.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(notes, { notes = it }); Text("Include the notes")
+                }
+                if (!item.login?.totp.isNullOrEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(totp, { totp = it }); Text("Include the 2-step key")
+                }
+                androidx.compose.material3.OutlinedTextField(password, { password = it }, label = { Text("Password for the link (optional)") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { warden.createSend(item.name, shareText(item, notes, totp), "Shared from Warden", days, views.takeIf { it > 0 }, true, password.ifEmpty { null }) }
+                        .onSuccess { link = it }
+                        .onFailure { Toast.makeText(context, it.message ?: "Couldn't make the link", Toast.LENGTH_LONG).show() }
+                    busy = false
+                }
+            }) { Text(if (busy) "Making link…" else "Make link") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } })
 }

@@ -12,4 +12,9 @@
     <string name="tile_fill">Fill with Warden</string>
     <string name="export_activity_label">Warden</string>
     <string name="tile_codes">Codes on watch</string>
+    <string name="widget_search_description">Search your vault, or copy a new password</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search the vault</string>
+    <string name="shortcut_new">New item</string>
+    <string name="shortcut_generator">New password</string>
 </resources>

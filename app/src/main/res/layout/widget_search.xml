@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="10dp"
+    android:paddingEnd="6dp">
+
+    <ImageView
+        android:id="@+id/widget_logo"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:contentDescription="Warden"
+        android:src="@mipmap/ic_launcher" />
+
+    <TextView
+        android:id="@+id/widget_search"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:drawableStart="@drawable/ic_widget_search"
+        android:drawablePadding="10dp"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:text="Search Warden"
+        android:textColor="#C9D1D9"
+        android:textSize="16sp" />
+
+    <ImageView
+        android:id="@+id/widget_generate"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/widget_button_bg"
+        android:contentDescription="Copy a new password"
+        android:padding="11dp"
+        android:src="@drawable/ic_tile_generate" />
+</LinearLayout>

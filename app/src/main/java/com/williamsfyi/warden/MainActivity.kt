@@ -22,6 +22,7 @@ class MainActivity : FragmentActivity() {
         val warden = (application as WardenApp).warden
         if (intent?.getBooleanExtra("approvals", false) == true) warden.showApprovals.value = true
         if (intent?.getStringExtra(com.williamsfyi.warden.vault.BreachWatch.EXTRA_OPEN) == "health") warden.showHealth.value = true
+        com.williamsfyi.warden.quick.QuickAccess.target(intent)?.let { warden.quickTarget.value = it }
         com.williamsfyi.warden.approvals.ApprovalService.sync(this)
         setContent {
             WardenTheme {
@@ -35,6 +36,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("approvals", false)) (application as WardenApp).warden.showApprovals.value = true
         if (intent.getStringExtra(com.williamsfyi.warden.vault.BreachWatch.EXTRA_OPEN) == "health") (application as WardenApp).warden.showHealth.value = true
+        com.williamsfyi.warden.quick.QuickAccess.target(intent)?.let { (application as WardenApp).warden.quickTarget.value = it }
     }
 
     companion object {

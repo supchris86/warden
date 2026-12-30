@@ -36,6 +36,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.CurrencyBitcoin
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.AttachFile
@@ -163,13 +173,22 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked, startPage: Page = Page.List
     LaunchedEffect(showApprovals) { if (showApprovals) { page = Page.Approvals; warden.showApprovals.value = false } }
     val showHealth by warden.showHealth.collectAsState()
     LaunchedEffect(showHealth) { if (showHealth) { page = Page.Health; warden.showHealth.value = false } }
+    val quick by warden.quickTarget.collectAsState()
+    LaunchedEffect(quick) {
+        when (quick) {
+            "search" -> { filter = "all"; query = ""; page = Page.Browse("all", search = true) }
+            "new" -> page = Page.Edit(ItemDraft(type = ItemType.LOGIN), null)
+            "generator" -> page = Page.Generator
+        }
+        if (quick != null) warden.quickTarget.value = null
+    }
     when (val p = page) {
         Page.List -> { listPage = Page.List; HomeScreen(warden, s, onOpen = ::open, onBrowse = { f -> filter = f; query = ""; page = Page.Browse(f) },
             onPage = { page = it }, onSearch = { filter = "all"; query = ""; page = Page.Browse("all", true) },
-            onNew = { type -> page = Page.Edit(ItemDraft(type = type), null) }) }
+            onNew = { d -> page = Page.Edit(d, null) }) }
         is Page.Browse -> { listPage = p; VaultList(warden, s, query, { query = it }, filter, { filter = it }, onOpen = ::open, onBack = { page = Page.List }, autoFocus = p.search,
             onSettings = { page = Page.Settings }, onGenerator = { page = Page.Generator }, onPage = { page = it },
-            onNew = { type -> page = Page.Edit(ItemDraft(type = type, folderId = filter.removePrefix("folder:").takeIf { filter.startsWith("folder:") && it.isNotEmpty() },
+            onNew = { d -> page = Page.Edit(d.copy(folderId = filter.removePrefix("folder:").takeIf { filter.startsWith("folder:") && it.isNotEmpty() },
                 favorite = filter == "favorites"), null) }) }
         is Page.Item -> s.vault.item(p.id)?.let { ItemScreen(warden, s.vault, it, onEdit = { page = Page.Edit(ItemDraft.of(it), it.id) }) { page = listPage } } ?: run { page = listPage }
         Page.Settings -> SettingsScreen(warden, s, onApprovals = { page = Page.Approvals }) { page = Page.List }
@@ -215,7 +234,7 @@ private fun search(item: VaultItem, q: String): Boolean {
 @Composable
 private fun VaultList(
     warden: Warden, s: Screen.Unlocked, query: String, onQuery: (String) -> Unit, filter: String, onFilter: (String) -> Unit,
-    onOpen: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit, onNew: (ItemType) -> Unit, onPage: (Page) -> Unit,
+    onOpen: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit, onNew: (ItemDraft) -> Unit, onPage: (Page) -> Unit,
     onBack: () -> Unit, autoFocus: Boolean = false,
 ) {
     val vault = s.vault
@@ -235,7 +254,7 @@ private fun VaultList(
                         DropdownMenu(more, { more = false }) {
                             DropdownMenuItem(text = { Text("Verification codes") }, leadingIcon = { Icon(Icons.Rounded.Timer, null) }, onClick = { more = false; onFilter("codes") })
                             DropdownMenuItem(text = { Text("Send") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Send, null) }, onClick = { more = false; onPage(Page.Sends) })
-                            DropdownMenuItem(text = { Text("Password health") }, leadingIcon = { Icon(Icons.Rounded.HealthAndSafety, null) }, onClick = { more = false; onPage(Page.Health) })
+                            DropdownMenuItem(text = { Text("Watchtower") }, leadingIcon = { Icon(Icons.Rounded.HealthAndSafety, null) }, onClick = { more = false; onPage(Page.Health) })
                             DropdownMenuItem(text = { Text("Folders") }, leadingIcon = { Icon(Icons.Rounded.Folder, null) }, onClick = { more = false; onPage(Page.Folders) })
                             DropdownMenuItem(text = { Text("Archive") }, leadingIcon = { Icon(Icons.Rounded.Archive, null) }, onClick = { more = false; onFilter("archive") })
                             DropdownMenuItem(text = { Text("Trash") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { more = false; onFilter("trash") })
@@ -279,9 +298,7 @@ private fun VaultList(
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New item", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) })
                 DropdownMenu(menu, { menu = false }) {
-                    ItemType.entries.forEach { t ->
-                        DropdownMenuItem(text = { Text(t.label) }, leadingIcon = { Icon(typeStyle(t).first, null) }, onClick = { menu = false; onNew(t) })
-                    }
+                    NewItemMenuItems { d -> menu = false; onNew(d) }
                 }
             }
         },
@@ -295,7 +312,7 @@ private fun VaultList(
                 }
             } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (filter == "archive") item(key = "archivenote") {
-                    Text("Archived items stay in your vault and in Password health, but don't show up in lists, search or autofill. Open one to put it back.",
+                    Text("Archived items stay in your vault and in Watchtower, but don't show up in lists, search or autofill. Open one to put it back.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
                 }
                 if (filter == "trash") item(key = "trashnote") {
@@ -329,6 +346,30 @@ private fun plural(t: ItemType) = when (t) {
 
 fun typeStyleOf(t: ItemType): Pair<ImageVector, Color> = typeStyle(t)
 
+/** An item's icon and colour: its template's (Wi-Fi, bank account…) when it has one, else its type's. */
+fun itemStyleOf(item: VaultItem): Pair<ImageVector, Color> = com.williamsfyi.warden.vault.Templates.of(item)?.let { templateStyle(it.id) } ?: typeStyle(item.type)
+
+fun templateStyle(id: String): Pair<ImageVector, Color> = when (id) {
+    "wifi" -> Icons.Rounded.Wifi to Color(0xFF1E88E5)
+    "bank" -> Icons.Rounded.AccountBalance to Color(0xFF2E7D32)
+    "passport" -> Icons.Rounded.Public to Color(0xFF6A1B9A)
+    "license" -> Icons.Rounded.DirectionsCar to Color(0xFFC62828)
+    "software" -> Icons.Rounded.VpnKey to Color(0xFF00838F)
+    "server" -> Icons.Rounded.Dns to Color(0xFF455A64)
+    "crypto" -> Icons.Rounded.CurrencyBitcoin to Color(0xFFF9A825)
+    else -> Icons.Rounded.Description to Color(0xFF757575)
+}
+
+/** The New item menu: the five basic types, then the ready-made ones. */
+@Composable
+fun NewItemMenuItems(onPick: (ItemDraft) -> Unit) {
+    ItemType.entries.forEach { t -> DropdownMenuItem(text = { Text(t.label) }, leadingIcon = { Icon(typeStyle(t).first, null) }, onClick = { onPick(ItemDraft(type = t)) }) }
+    androidx.compose.material3.HorizontalDivider()
+    com.williamsfyi.warden.vault.Templates.all.forEach { t ->
+        DropdownMenuItem(text = { Text(t.label) }, leadingIcon = { Icon(templateStyle(t.id).first, null) }, onClick = { onPick(t.draft()) })
+    }
+}
+
 private fun typeStyle(t: ItemType): Pair<ImageVector, Color> = when (t) {
     ItemType.LOGIN -> Icons.Rounded.Language to TypeColors.login
     ItemType.CARD -> Icons.Rounded.CreditCard to TypeColors.card
@@ -338,8 +379,8 @@ private fun typeStyle(t: ItemType): Pair<ImageVector, Color> = when (t) {
 }
 
 @Composable
-private fun TypeIcon(t: ItemType, size: Int = 40) {
-    val (icon, color) = typeStyle(t)
+private fun TypeIcon(t: ItemType, size: Int = 40, item: VaultItem? = null) {
+    val (icon, color) = item?.let(::itemStyleOf) ?: typeStyle(t)
     Box(Modifier.size(size.dp).background(color.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = color, modifier = Modifier.size((size * 0.5).dp))
     }
@@ -349,7 +390,7 @@ private fun TypeIcon(t: ItemType, size: Int = 40) {
 private fun ItemRow(item: VaultItem, iconServer: String?, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = { WebIcon(iconServer, item.host.takeIf { item.type == ItemType.LOGIN }, 40) { TypeIcon(item.type) } },
+        leadingContent = { WebIcon(iconServer, item.host.takeIf { item.type == ItemType.LOGIN }, 40) { TypeIcon(item.type, item = item) } },
         headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = item.subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         trailingContent = if (item.favorite || item.problems > 0) ({
@@ -372,6 +413,10 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
     var askPassword by remember { mutableStateOf(false) }
     var confirmForever by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var large by remember { mutableStateOf<String?>(null) }
+    var sharing by remember { mutableStateOf(false) }
+    large?.let { v -> LargeTypeDialog(v) { large = null } }
+    if (sharing) ShareItemDialog(warden, item) { sharing = false }
     fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
     fun act(block: suspend () -> Unit) { scope.launch { try { block() } catch (e: Exception) { toast(e.message ?: "Something went wrong") } } }
     fun copy(label: String, value: String, sensitive: Boolean) {
@@ -388,6 +433,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                     IconButton(onClick = { confirmForever = true }) { Icon(Icons.Rounded.DeleteForever, "Delete for good") }
                 } else {
                     if (item.canEdit && item.problems == 0) IconButton(onClick = { if (unlocked) onEdit() else askPassword = true }) { Icon(Icons.Rounded.Edit, "Edit") }
+                    IconButton(onClick = { if (unlocked) sharing = true else askPassword = true }) { Icon(Icons.Rounded.Share, "Share by link") }
                     // Archiving is per user, so it works on organization items you may only view, too.
                     IconButton(onClick = { act { warden.setArchived(item.id, !item.archived); toast(if (item.archived) "Back in your vault" else "Archived") } }) {
                         if (item.archived) Icon(Icons.Rounded.Unarchive, "Take out of the archive") else Icon(Icons.Rounded.Archive, "Archive")
@@ -401,7 +447,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    WebIcon(if (warden.showIcons) warden.serverUrl else null, item.host.takeIf { item.type == ItemType.LOGIN }, 56) { TypeIcon(item.type, 56) }
+                    WebIcon(if (warden.showIcons) warden.serverUrl else null, item.host.takeIf { item.type == ItemType.LOGIN }, 56) { TypeIcon(item.type, 56, item) }
                     Column(Modifier.padding(start = 16.dp).weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.titleLarge)
                         val where = listOfNotNull(item.type.label, vault.folders.firstOrNull { it.id == item.folderId }?.name,
@@ -429,7 +475,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                 item {
                     Section {
                         l.username?.takeIf { it.isNotEmpty() }?.let { FieldRow("Username", it, onCopy = { copy("Username", it, false) }) }
-                        l.password?.takeIf { it.isNotEmpty() }?.let { SecretRow("Password", it, unlocked, onReveal = { askPassword = true }, onCopy = { copy("Password", it, true) }) }
+                        l.password?.takeIf { it.isNotEmpty() }?.let { SecretRow("Password", it, unlocked, onReveal = { askPassword = true }, onCopy = { copy("Password", it, true) }, onLarge = { large = it }) }
                         l.totp?.let { Totp.parse(it) }?.let { spec -> TotpRow(spec) { code -> copy("Verification code", code, true) } }
                         if (l.passkeys > 0) FieldRow("Passkey", if (l.passkeys == 1) "Saved" else "${l.passkeys} saved")
                     }
@@ -570,9 +616,11 @@ private fun FieldRow(label: String?, value: String, mono: Boolean = false, onCop
 }
 
 @Composable
-private fun SecretRow(label: String, value: String, unlocked: Boolean, onReveal: () -> Unit, onCopy: () -> Unit, mono: Boolean = true) {
+private fun SecretRow(label: String, value: String, unlocked: Boolean, onReveal: () -> Unit, onCopy: () -> Unit, mono: Boolean = true,
+                      onLarge: (() -> Unit)? = null) {
     var show by remember { mutableStateOf(false) }
     FieldRow(label, if (show && unlocked) value else "••••••••", mono = mono && show, onCopy = onCopy, extra = {
+        if (onLarge != null) IconButton(onClick = { if (!unlocked) onReveal() else onLarge() }) { Icon(Icons.Rounded.FormatSize, "Large type") }
         IconButton(onClick = { if (!unlocked) onReveal() else show = !show }) {
             Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide" else "Show")
         }

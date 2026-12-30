@@ -69,7 +69,7 @@ private fun BreachAlertsRow(warden: Warden) {
     var last by remember { mutableStateOf(BreachWatch.lastCheck(warden)) }
     val sub = when {
         checking -> "Checking your passwords…"
-        !on -> "Off. Password health can still check by hand"
+        !on -> "Off. Watchtower can still check by hand"
         last > 0 -> "Checked ${DateUtils.getRelativeTimeSpanString(last)}. Tap to check now"
         else -> "Warns you when a password shows up in a new data breach"
     }
@@ -81,7 +81,7 @@ private fun BreachAlertsRow(warden: Warden) {
                 scope.launch {
                     val r = runCatching { BreachWatch.maybeCheck(warden, force = true) }
                     checking = false; last = BreachWatch.lastCheck(warden)
-                    val msg = r.fold({ n -> if ((n ?: 0) == 0) "No new breaches" else "$n new — see your notifications or Password health" },
+                    val msg = r.fold({ n -> if ((n ?: 0) == 0) "No new breaches" else "$n new — see your notifications or Watchtower" },
                         { "Couldn't check: ${it.message}" })
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }

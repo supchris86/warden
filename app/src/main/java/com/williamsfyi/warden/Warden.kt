@@ -975,6 +975,8 @@ class Warden(private val context: Context) {
     val showApprovals = MutableStateFlow(false)
     /** A breach alert was tapped: open Password health once the vault is open. */
     val showHealth = MutableStateFlow(false)
+    /** Quick Access (widget, app shortcuts): "search", "new" or "generator", opened once the vault is open. */
+    val quickTarget = MutableStateFlow<String?>(null)
 
     suspend fun authRequests(): List<com.williamsfyi.warden.vault.AuthRequest> =
         online { api, t -> com.williamsfyi.warden.vault.AuthRequest.listFromJson(VaultReader.parse(api.authRequests(t))) }.filter { it.pending }

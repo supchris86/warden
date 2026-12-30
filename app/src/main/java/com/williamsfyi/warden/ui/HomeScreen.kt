@@ -91,7 +91,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeScreen(
     warden: Warden, s: Screen.Unlocked, onOpen: (String) -> Unit, onBrowse: (String) -> Unit, onPage: (Page) -> Unit,
-    onSearch: () -> Unit, onNew: (ItemType) -> Unit,
+    onSearch: () -> Unit, onNew: (com.williamsfyi.warden.vault.ItemDraft) -> Unit,
 ) {
     val vault = s.vault
     val live = remember(vault) { vault.items.filter { it.active } }
@@ -116,7 +116,7 @@ fun HomeScreen(
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New item", fontWeight = FontWeight.SemiBold) })
                 DropdownMenu(newMenu, { newMenu = false }) {
-                    ItemType.entries.forEach { t -> DropdownMenuItem(text = { Text(t.label) }, onClick = { newMenu = false; onNew(t) }) }
+                    NewItemMenuItems { d -> newMenu = false; onNew(d) }
                 }
             }
         },
@@ -209,7 +209,7 @@ fun HomeScreen(
                 item {
                     Card {
                         NavRow(Icons.AutoMirrored.Rounded.Send, Color(0xFF1E88E5), "Send", vault.sends.size) { onPage(Page.Sends) }
-                        RowDivider(); NavRow(Icons.Rounded.HealthAndSafety, Color(0xFF43A047), "Password health", null) { onPage(Page.Health) }
+                        RowDivider(); NavRow(Icons.Rounded.HealthAndSafety, Color(0xFF43A047), "Watchtower", null) { onPage(Page.Health) }
                         RowDivider(); NavRow(Icons.Rounded.Password, MaterialTheme.colorScheme.primary, "Generator", null) { onPage(Page.Generator) }
                         RowDivider(); NavRow(Icons.Rounded.Folder, MaterialTheme.colorScheme.onSurfaceVariant, "Manage folders", null) { onPage(Page.Folders) }
                         val archived = vault.items.count { it.archived && !it.deleted }
@@ -284,7 +284,7 @@ private fun Fold(icon: ImageVector, color: Color, title: String, count: Int?, st
 @Composable
 private fun HomeRow(item: VaultItem, iconServer: String?, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp)) {
-        WebIcon(iconServer, item.host.takeIf { item.type == ItemType.LOGIN }, 34) { Badge(typeIcon(item.type), typeColor(item.type)) }
+        WebIcon(iconServer, item.host.takeIf { item.type == ItemType.LOGIN }, 34) { itemStyleOf(item).let { (i, c) -> Badge(i, c) } }
         Column(Modifier.padding(start = 14.dp).weight(1f)) {
             Text(item.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             item.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -322,7 +322,7 @@ private fun QuickCard(warden: Warden, item: VaultItem, iconServer: String?) {
     }) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                WebIcon(iconServer, item.host, 18) { Icon(typeIcon(item.type), null, tint = typeColor(item.type), modifier = Modifier.size(18.dp)) }
+                WebIcon(iconServer, item.host, 18) { itemStyleOf(item).let { (i, c) -> Icon(i, null, tint = c, modifier = Modifier.size(18.dp)) } }
                 Text(item.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 8.dp))
             }
