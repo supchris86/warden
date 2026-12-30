@@ -339,16 +339,80 @@ static void draw_code_card(GContext *ctx, const Layer *cell) {
   graphics_draw_text(ctx, secs, fonts_get_system_font(FONT_KEY_GOTHIC_14), GRect(b.size.w - inset - 30, 2, 30, 18), GTextOverflowModeFill, GTextAlignmentRight, NULL);
 }
 
-static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *i, void *c) {
-  if (s_totp_len && row_at(i->row) == ROW_CODE) { draw_code_card(ctx, cell); return; }
-  switch (row_at(i->row)) {
-    case ROW_UNLOCK: menu_cell_basic_draw(ctx, cell, "Unlock vault", "Bitwarden on your PC", NULL); break;
-    case ROW_CODE: menu_cell_basic_draw(ctx, cell, "Sign-in code", s_totp_len ? "Vaultwarden two-step" : "Set up on your phone", NULL); break;
-    case ROW_LOCK: menu_cell_basic_draw(ctx, cell, "Lock PC + vault", "Lock screen and Bitwarden", NULL); break;
-    case ROW_STATUS: menu_cell_basic_draw(ctx, cell, "Vaultwarden", s_running[0] ? s_running : "Status and last backup", NULL); break;
-    case ROW_BACKUP: menu_cell_basic_draw(ctx, cell, "Back up now", "Vaultwarden add-on", NULL); break;
-    case ROW_AUTOLOCK: menu_cell_basic_draw(ctx, cell, "Auto-lock", s_autolock < 0 ? "When you leave home" : (s_autolock ? "On: locks when you leave" : "Off"), NULL); break;
+// Each option's icon, drawn (so it inverts with the highlight on every watch): 22 px, at (x, y) top-left.
+static void draw_icon(GContext *ctx, int row, int x, int y, GColor ink) {
+  graphics_context_set_stroke_color(ctx, ink);
+  graphics_context_set_fill_color(ctx, ink);
+  graphics_context_set_stroke_width(ctx, 2);
+  switch (row) {
+    case ROW_UNLOCK: case ROW_LOCK: { // a padlock, its shackle swung open for Unlock
+      graphics_fill_rect(ctx, GRect(x + 3, y + 10, 16, 12), 2, GCornersAll);
+      if (row == ROW_LOCK) {
+        graphics_draw_arc(ctx, GRect(x + 6, y + 1, 10, 12), GOvalScaleModeFitCircle, DEG_TO_TRIGANGLE(-90), DEG_TO_TRIGANGLE(90));
+        graphics_draw_line(ctx, GPoint(x + 6, y + 7), GPoint(x + 6, y + 10));
+        graphics_draw_line(ctx, GPoint(x + 15, y + 7), GPoint(x + 15, y + 10));
+      } else { // lifted and swung to the right: only one leg still in the body
+        graphics_draw_arc(ctx, GRect(x + 11, y - 2, 10, 12), GOvalScaleModeFitCircle, DEG_TO_TRIGANGLE(-90), DEG_TO_TRIGANGLE(90));
+        graphics_draw_line(ctx, GPoint(x + 11, y + 4), GPoint(x + 11, y + 10));
+      }
+      break;
+    }
+    case ROW_CODE: { // a key
+      graphics_draw_circle(ctx, GPoint(x + 6, y + 15), 5);
+      graphics_draw_line(ctx, GPoint(x + 10, y + 11), GPoint(x + 20, y + 1));
+      graphics_draw_line(ctx, GPoint(x + 16, y + 5), GPoint(x + 19, y + 8));
+      graphics_draw_line(ctx, GPoint(x + 13, y + 8), GPoint(x + 15, y + 10));
+      break;
+    }
+    case ROW_STATUS: { // a server: two stacked units with lights
+      graphics_draw_round_rect(ctx, GRect(x + 2, y + 2, 18, 8), 2);
+      graphics_draw_round_rect(ctx, GRect(x + 2, y + 13, 18, 8), 2);
+      graphics_fill_rect(ctx, GRect(x + 5, y + 5, 3, 2), 0, GCornerNone);
+      graphics_fill_rect(ctx, GRect(x + 5, y + 16, 3, 2), 0, GCornerNone);
+      break;
+    }
+    case ROW_BACKUP: { // an arrow up into a tray
+      graphics_draw_line(ctx, GPoint(x + 11, y + 2), GPoint(x + 11, y + 14));
+      graphics_draw_line(ctx, GPoint(x + 6, y + 7), GPoint(x + 11, y + 2));
+      graphics_draw_line(ctx, GPoint(x + 16, y + 7), GPoint(x + 11, y + 2));
+      graphics_draw_line(ctx, GPoint(x + 2, y + 13), GPoint(x + 2, y + 20));
+      graphics_draw_line(ctx, GPoint(x + 2, y + 20), GPoint(x + 20, y + 20));
+      graphics_draw_line(ctx, GPoint(x + 20, y + 20), GPoint(x + 20, y + 13));
+      break;
+    }
+    case ROW_AUTOLOCK: { // a house
+      graphics_draw_line(ctx, GPoint(x + 1, y + 11), GPoint(x + 11, y + 2));
+      graphics_draw_line(ctx, GPoint(x + 11, y + 2), GPoint(x + 21, y + 11));
+      graphics_draw_rect(ctx, GRect(x + 4, y + 10, 14, 11));
+      graphics_fill_rect(ctx, GRect(x + 9, y + 14, 4, 7), 0, GCornerNone);
+      break;
+    }
   }
+}
+
+static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *i, void *c) {
+  int row = row_at(i->row);
+  if (s_totp_len && row == ROW_CODE) { draw_code_card(ctx, cell); return; }
+  const char *title = "", *sub = "";
+  switch (row) {
+    case ROW_UNLOCK: title = "Unlock vault"; sub = "Bitwarden on your PC"; break;
+    case ROW_CODE: title = "Sign-in code"; sub = "Set up on your phone"; break;
+    case ROW_LOCK: title = "Lock PC + vault"; sub = "Lock screen and Bitwarden"; break;
+    case ROW_STATUS: title = "Vaultwarden"; sub = s_running[0] ? s_running : "Status and last backup"; break;
+    case ROW_BACKUP: title = "Back up now"; sub = "Vaultwarden add-on"; break;
+    case ROW_AUTOLOCK: title = "Auto-lock"; sub = s_autolock < 0 ? "When you leave home" : (s_autolock ? "On: locks when you leave" : "Off"); break;
+  }
+#ifdef PBL_ROUND
+  menu_cell_basic_draw(ctx, cell, title, sub, NULL); // round screens keep the centred rows
+#else
+  // The icon before the words, as menu_cell_basic_draw lays them out (title Gothic 24 bold, subtitle Gothic 18).
+  GRect b = layer_get_bounds(cell);
+  GColor ink = menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack;
+  draw_icon(ctx, row, 6, (b.size.h - 22) / 2, ink);
+  graphics_context_set_text_color(ctx, ink);
+  graphics_draw_text(ctx, title, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), GRect(36, -6, b.size.w - 40, 28), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  graphics_draw_text(ctx, sub, fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(36, 18, b.size.w - 40, 22), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+#endif
 }
 
 static void menu_select(MenuLayer *m, MenuIndex *i, void *c) {

@@ -7,7 +7,7 @@ runs on every Pebble.
 Pebble  ──AppMessage──▶  phone (PebbleKit JS)  ──HTTPS over Tailscale──▶  Home Assistant  ──HASS.Agent──▶  PC
 ```
 
-**On the watch:** once you add your two-step key, the home screen opens with the **Authenticator**: the live code, the seconds left and a bar, with a short buzz each time a new code starts. Below it: Unlock vault · Lock PC + vault · Vaultwarden (running, version, last backup, PC state) · Back up
+**On the watch:** once you add your two-step key, the home screen opens with the **Authenticator**: the live code, the seconds left and a bar, with a short buzz each time a new code starts. Below it, each with its icon: Unlock vault · Lock PC + vault · Vaultwarden (running, version, last backup, PC state) · Back up
 now · Auto-lock on/off. Unlocking asks for a short code you key in with Up/Down/Select. A double vibe and an opening
 padlock mean done; a long vibe means it didn't work, with the reason.
 
