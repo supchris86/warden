@@ -4,6 +4,7 @@
 import * as bw from './bw.js';
 import { fillTab } from './autofill.js';
 import { withStateLock } from './coord.js';
+import './background-extra.js';
 
 const local = chrome.storage.local, session = chrome.storage.session, td = new TextDecoder();
 const http = (url) => /^https?:\/\//i.test(url || '');

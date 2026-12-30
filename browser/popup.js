@@ -338,11 +338,18 @@ const marker = async (a) => { // call it in an accountTask
   return now || mark(a); // locking clears it, so a missing one must not look unchanged
 };
 const mark = async (a) => { const id = newId(); await session.set({ [`${a.id}:writes`]: id }); return id; };
+// Travel mode (set in Warden's tab): only the chosen folders are kept on this computer.
+const travelOnly = async (a, sync) => {
+  const k = `${a.id}:travel`, { [k]: t } = await local.get(k);
+  if (!Array.isArray(t?.folders)) return sync;
+  const keep = new Set(t.folders);
+  return { ...sync, ciphers: (sync.ciphers || []).filter((c) => c.folderId && keep.has(c.folderId) && !c.organizationId) };
+};
 const syncAccount = async (a) => {
   if (acct(a.id) !== a || !keys[a.id]) return;
   const before = await accountTask(a, () => marker(a));
   if (!before) return; // locked or removed
-  const sync = await bw.api(sess(a), '/sync');
+  const sync = await travelOnly(a, await bw.api(sess(a), '/sync'));
   const res = await accountTask(a, async () => {
     if (await marker(a) !== before) return 'again';
     await mark(a);
@@ -483,10 +490,36 @@ function loginView(waiting) {
 }
 
 // One password box for every locked vault: each vault it opens unlocks, the rest stay locked.
+// The full vault (app.html) in a tab, reusing one that's open.
+const openVault = () => { chrome.runtime.sendMessage({ wardenOpen: true }).catch(() => {}); if (!mode) window.close(); };
+
 function unlockView() {
   if (mode === 'save') return closeSave();
   const todo = locked();
   const pw = h('input', { type: 'password', required: true });
+  // A PIN set in the full vault's Settings opens the vaults that have one (Argon2id; five wrong tries removes it).
+  const usePin = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => {
+    const pin = h('input', { type: 'password', inputMode: 'numeric', required: true, pattern: '\\d{4,12}' });
+    const pinBtn = h('button', { className: 'primary' }, 'Unlock');
+    const pinErr = h('p', { className: 'err' });
+    render(title('Warden'), h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      run(pinBtn, pinErr, async () => {
+        const U = await import('./unlock.js');
+        let n = 0, msg = '';
+        for (const a of todo) if (await U.hasPin(a)) try { await setKey(a, await U.unlockWithPin(a, pin.value)); n++; } catch (x) { msg = x.message; }
+        if (!n) throw new Error(msg || 'Wrong PIN');
+        await local.set({ lastUnlock: 'pin' });
+        const problems = await loadVaults();
+        vaultView();
+        if (problems) status(problems);
+        refreshStale();
+      });
+    } }, field('PIN', pin), h('div', { className: 'inline' }, pinBtn, h('button', { type: 'button', onclick: unlockView }, 'Use master password')), pinErr),
+    h('button', { className: 'link', onclick: openVault }, 'Windows Hello: open the vault'));
+    pin.focus();
+  } }, 'Use PIN');
+  if (globalThis.chrome?.storage?.local) local.get(todo.map((a) => `${a.id}:pin`)).then((got) => { usePin.hidden = !Object.keys(got).length; }).catch(() => {});
   const btn = h('button', { className: 'primary' }, 'Unlock');
   const err = h('p', { className: 'err' });
   const form = h('form', {
@@ -505,7 +538,7 @@ function unlockView() {
   },
     field(`Master password${todo.length > 1 ? ' (tried on every locked vault)' : ''}`, pw),
     h('p', { className: 'muted' }, `Locked: ${todo.map((a) => a.label).join(', ')}`),
-    h('div', { className: 'inline' }, btn, unlocked().length && h('button', { type: 'button', onclick: vaultView }, 'Skip')), err);
+    h('div', { className: 'inline' }, btn, unlocked().length && h('button', { type: 'button', onclick: vaultView }, 'Skip'), usePin), err);
   render(title('Warden'), form, pk ? elsewhere() : h('button', { className: 'link', onclick: accountsView }, 'Vaults'));
   pw.focus();
   if (pk) fitWindow();
@@ -562,7 +595,7 @@ async function removeAccount(a) {
     const stored = await local.get(`${p}ids`);
     const ids = Array.isArray(stored[`${p}ids`]) ? stored[`${p}ids`] : [];
     try {
-      await local.remove([`${p}index`, `${p}index2`, `${p}index3`, `${p}index4`, `${p}index5`, `${p}eq`, `${p}ids`, `${p}profile`, ...ids.map((id) => `${p}c:${id}`)]);
+      await local.remove([`${p}index`, `${p}index2`, `${p}index3`, `${p}index4`, `${p}index5`, `${p}eq`, `${p}ids`, `${p}profile`, `${p}full`, `${p}outbox`, `${p}travel`, `${p}pin`, `${p}bio`, `${p}genhist`, ...ids.map((id) => `${p}c:${id}`)]);
     } finally {
       await session.remove([`${p}key`, `${p}list`, `${p}writes`]);
     }
@@ -843,16 +876,41 @@ function vaultView() {
   const theme = themeButton();
   render(
     h('div', { className: 'bar' }, h('span', { className: 'brand' }, brandMark(), 'Warden'),
-      h('nav', {}, quiet('new', 'Add login', () => editView(null)), syncBtn, quiet('lock', 'Lock all vaults', lockAll), theme)),
+      h('nav', {}, quiet('vault', 'Open the full vault in a tab: every item type, tools and settings', openVault), quiet('new', 'Add login', () => editView(null)), syncBtn, quiet('lock', 'Lock all vaults', lockAll), theme)),
     h('header', {}, q), context, list, h('p', { id: 'status', className: 'err' }),
     h('footer', {},
       h('label', { className: 'check', title: 'Keeps the vault keys on this computer so the vaults stay open after a browser restart. Anyone with access to this browser profile can then open them.' }, neverLock, 'Never lock'),
       h('span', {},
         stillLocked > 0 && h('button', { className: 'link', onclick: unlockView }, `${stillLocked} locked`),
+        tab?.id && /^https?:/i.test(pageUrl || '') && h('button', { className: 'link', title: 'Fill a card or an address into this page', onclick: () => formsView().catch((e) => status(e.message)) }, 'Cards & addresses'),
         h('button', { className: 'link', onclick: accountsView }, multi ? `Vaults (${accounts.length})` : 'Vaults'))));
   draw();
   if (notice) status(notice), notice = '';
   q.focus();
+}
+
+// Cards and identities from the full vault's copy (decrypted here, only while open), filled into the page's form.
+async function formsView() {
+  const [V, F] = await Promise.all([import('./vault.js'), import('./formfill.js')]);
+  const rows = [], err = h('p', { id: 'status', className: 'err' });
+  for (const a of unlocked()) {
+    const saved = await V.savedSync(a);
+    if (!saved) { rows.push(h('p', { className: 'muted' }, `${a.label}: open the full vault once to load cards and addresses.`)); continue; }
+    const model = await V.openSync(saved, keys[a.id], a.id);
+    for (const i of model.items.filter((x) => (x.type === 3 || x.type === 4) && !x.deleted && !x.archived)) {
+      const sub = V.subtitle(i);
+      rows.push(h('div', { className: 'row' }, h('div', { className: 'info' }, h('b', {}, i.name), h('small', {}, `${i.type === 3 ? 'Card' : 'Identity'}${sub ? ` · ${sub}` : ''}`)),
+        h('div', { className: 'actions' }, i.reprompt ? h('button', { className: 'quiet', title: 'Asks for the master password: fill it from the full vault', onclick: openVault }, 'vault')
+          : h('button', { onclick: async () => {
+            const res = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: F.fillForm, args: [F.valuesOf(i)] }).catch((e) => (status(e.message), []));
+            const n = res.reduce((sum, x) => sum + (x.result || 0), 0);
+            if (n) window.close(); else status('No matching fields on this page');
+          } }, 'Fill'))));
+    }
+  }
+  if (!rows.length) rows.push(h('p', { className: 'muted' }, 'No cards or identities yet. Add them in the full vault.'));
+  render(title('Cards & addresses'), h('p', { className: 'context' }, `Fill into ${host || 'this page'}`), h('div', { className: 'list' }, rows), err,
+    h('div', { className: 'inline' }, h('button', { onclick: vaultView }, 'Back'), h('button', { className: 'link', onclick: openVault }, 'Open the full vault')));
 }
 
 const genPassword = () => {

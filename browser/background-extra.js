@@ -1,0 +1,168 @@
+// Background features from Warden for Android, for the browser: clearing copied secrets from the clipboard, locking
+// when the computer is idle or locked, breach alerts, scheduled backups, notifications for sign-in approvals, the
+// right-click menu (generate a password into a field, open the vault) and keyboard shortcuts. Imported by background.js.
+import * as bw from './bw.js';
+import * as V from './vault.js';
+import * as T from './tools.js';
+import * as B from './backup.js';
+
+const C = globalThis.chrome;
+const local = C.storage.local, session = C.storage.session;
+const DEFAULTS = { clipSeconds: 30, autoLock: 'restart', breachAlerts: false, approvals: true };
+const settings = async () => ({ ...DEFAULTS, ...((await local.get('settings')).settings || {}) });
+const openVault = async (hash = '') => {
+  const url = C.runtime.getURL('app.html');
+  const [tab] = await C.tabs.query({ url: `${url}*` });
+  if (tab) { await C.tabs.update(tab.id, { active: true, ...(hash && { url: `${url}#${hash}` }) }); await C.windows.update(tab.windowId, { focused: true }).catch(() => {}); }
+  else await C.tabs.create({ url: `${url}${hash ? `#${hash}` : ''}` });
+};
+
+// --- clipboard: cleared after the set time, only if it still holds what Warden copied ---------------------------------------
+
+async function offscreen() {
+  if (!C.offscreen) return false;
+  if (await C.offscreen.hasDocument?.()) return true;
+  await C.offscreen.createDocument({ url: 'offscreen.html', reasons: ['CLIPBOARD'], justification: 'Clear copied passwords from the clipboard after the time set in Settings' }).catch(() => {});
+  return true;
+}
+const sha = async (s) => bw.b64(await bw.sha256(s || ''));
+async function clipboardNow() { if (!(await offscreen())) return null; return (await C.runtime.sendMessage({ wardenClipCheck: true }).catch(() => null))?.now ?? null; }
+async function scheduleClear() {
+  const { clipSeconds } = await settings();
+  if (!clipSeconds) return;
+  const now = await clipboardNow();
+  if (now == null || !now) return;
+  await session.set({ clip: { hash: await sha(now), at: Date.now() + clipSeconds * 1000 } });
+  if (clipSeconds >= 30 && C.alarms) C.alarms.create('warden-clip', { when: Date.now() + clipSeconds * 1000 });
+  else setTimeout(clearIfSame, clipSeconds * 1000);
+}
+async function clearIfSame() {
+  const { clip } = await session.get('clip');
+  if (!clip) return;
+  await session.remove('clip');
+  const now = await clipboardNow();
+  if (now != null && (await sha(now)) === clip.hash) await C.runtime.sendMessage({ wardenClipClear: true }).catch(() => {});
+}
+
+// --- locking --------------------------------------------------------------------------------------------------------------------
+
+async function lockAll() {
+  await V.lockAll();
+  C.notifications?.clear?.('warden-approval');
+}
+async function configureIdle() {
+  if (!C.idle) return;
+  const { autoLock } = await settings();
+  const minutes = Number(autoLock);
+  C.idle.setDetectionInterval(minutes > 0 ? Math.max(60, minutes * 60) : 15 * 60);
+}
+C.idle?.onStateChanged.addListener(async (state) => {
+  const { autoLock } = await settings();
+  if (autoLock === 'restart') return;
+  if (state === 'locked' || (state === 'idle' && Number(autoLock) > 0)) await lockAll();
+});
+
+// --- the minute tick: approvals, breach alerts, backups (only while a vault is open) ----------------------------------------------
+
+const unlockedAccounts = async () => { const out = []; for (const a of await V.accounts()) { const k = await V.keyOf(a); if (k) out.push([a, k]); } return out; };
+async function tick() {
+  const s = await settings(), open = await unlockedAccounts();
+  if (!open.length) return;
+  if (s.approvals) for (const [a] of open) {
+    try {
+      const reqs = await V.authRequests(a);
+      const { seen = [] } = await session.get('seen');
+      const fresh = reqs.filter((r) => !seen.includes(r.id));
+      if (fresh.length) {
+        await session.set({ seen: [...seen, ...fresh.map((r) => r.id)].slice(-50) });
+        C.notifications?.create('warden-approval', { type: 'basic', iconUrl: 'icons/128.png', title: 'Sign-in request', priority: 2, requireInteraction: true,
+          message: `${fresh[0].device}${fresh[0].ip ? ` (${fresh[0].ip})` : ''} wants to log in to ${a.email}. Open Warden to check the fingerprint phrase and approve.` });
+      }
+    } catch {}
+  }
+  const { breachLast = 0, backupLast = 0 } = await local.get(['breachLast', 'backupLast']);
+  if (s.breachAlerts && Date.now() - breachLast > 86400e3) {
+    await local.set({ breachLast: Date.now() });
+    breachCheck(open).catch(() => {});
+  }
+  if (Date.now() - backupLast > 3600e3) {
+    await local.set({ backupLast: Date.now() });
+    for (const [a, k] of open) await B.maybeRun(a, k).catch((e) => C.notifications?.create(`warden-backup-${a.id}`, { type: 'basic', iconUrl: 'icons/128.png', title: 'Backup didn\'t work', message: e.message }));
+  }
+}
+/** Notifies when a password is in a breach it wasn't in before. Item names stay out of the notification. */
+async function breachCheck(open) {
+  let items = [];
+  for (const [a, k] of open) { const saved = await V.savedSync(a); if (saved) items = items.concat((await V.openSync(saved, k, a.id)).items); }
+  const counts = await T.exposed(items);
+  const { breachSeen = {} } = await local.get('breachSeen');
+  const hashes = {};
+  for (const i of items) if (counts[`${i.a}:${i.id}`]) hashes[`${i.a}:${i.id}`] = (await bw.sha256(i.login.password)).slice(0, 8).join(',');
+  const fresh = Object.entries(hashes).filter(([k, hsh]) => breachSeen[k] !== hsh);
+  await local.set({ breachSeen: hashes });
+  if (fresh.length) C.notifications?.create('warden-breach', { type: 'basic', iconUrl: 'icons/128.png', title: 'A password showed up in a breach',
+    message: `${fresh.length} of your passwords ${fresh.length === 1 ? 'is' : 'are'} in a data breach. Open Watchtower to change ${fresh.length === 1 ? 'it' : 'them'}.` });
+}
+
+C.notifications?.onClicked.addListener((id) => {
+  C.notifications.clear(id);
+  if (id === 'warden-approval') openVault('view=approvals');
+  else if (id === 'warden-breach') openVault('view=watchtower');
+  else if (id.startsWith('warden-backup')) openVault('view=settings');
+});
+
+C.alarms?.onAlarm.addListener((a) => {
+  if (a.name === 'warden-clip') clearIfSame();
+  if (a.name === 'warden-tick') tick().catch(() => {});
+});
+C.alarms?.create('warden-tick', { periodInMinutes: 1 });
+
+// --- right-click menu and shortcuts -------------------------------------------------------------------------------------------------
+
+const newPassword = async () => T.password((await local.get('gen')).gen?.pw || undefined);
+function menus() {
+  if (!C.contextMenus) return;
+  C.contextMenus.removeAll(() => {
+    C.contextMenus.create({ id: 'warden-generate', title: 'Generate a password here', contexts: ['editable'] });
+    C.contextMenus.create({ id: 'warden-open', title: 'Open the Warden vault', contexts: ['action'] });
+    C.contextMenus.create({ id: 'warden-lock', title: 'Lock Warden', contexts: ['action'] });
+  });
+}
+C.runtime.onInstalled?.addListener(menus);
+C.runtime.onStartup?.addListener(menus);
+C.contextMenus?.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'warden-open') return openVault();
+  if (info.menuItemId === 'warden-lock') return lockAll();
+  if (info.menuItemId === 'warden-generate' && tab?.id) {
+    const pw = await newPassword();
+    await C.scripting.executeScript({ target: { tabId: tab.id, frameIds: [info.frameId || 0] }, args: [pw], func: (p) => {
+      const el = document.activeElement;
+      if (!el || !('value' in el)) return;
+      const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
+      set ? set.call(el, p) : (el.value = p);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } }).catch(() => {});
+  }
+});
+C.commands?.onCommand.addListener(async (command) => {
+  if (command === 'open-vault') openVault();
+  if (command === 'lock') lockAll();
+  if (command === 'generate-password') {
+    if (!(await offscreen())) return;
+    const pw = await newPassword();
+    await C.runtime.sendMessage({ wardenClipWrite: pw }).catch(() => {});
+    scheduleClear();
+    C.notifications?.create('warden-gen', { type: 'basic', iconUrl: 'icons/128.png', title: 'Warden', message: 'A new password is copied.' });
+  }
+});
+
+// --- messages ---------------------------------------------------------------------------------------------------------------------
+
+C.runtime.onMessage.addListener((m, sender) => {
+  if (sender.id !== C.runtime.id) return;
+  if (m?.wardenClip) scheduleClear().catch(() => {});
+  if (m?.wardenSettings) configureIdle().catch(() => {});
+  if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');
+});
+configureIdle().catch(() => {});

@@ -177,7 +177,8 @@ console.log('argon2id ok');
   for (const at of [10, 40]) { const b = bw.unb64(text.slice(2)); b[at] ^= 1; await assert.rejects(bw.decrypt(`7.${bw.b64(b)}`, key), undefined, 'the header is covered too'); }
   await assert.rejects(cose.openItem(bw.unb64(text.slice(2)), key), /Not a vault item/);
   await assert.rejects(bw.decrypt(text, orgKey), /changed in another app/);
-  await assert.rejects(bw.encrypt(new Uint8Array(64), key), /Only text/);
+  const raw16 = crypto.getRandomValues(new Uint8Array(16)); // bytes (a Send's key) go as octet-stream and come back as they were
+  assert.deepEqual(await bw.decrypt(await bw.encrypt(raw16, key), key), raw16);
   for (const data of [official.cipher.data.replace('"format_version":1', '"format_version":2'), 'no JSON', undefined]) assert.deepEqual(await open([{ ...official.cipher, data }]), [], 'another form is left out');
   assert.equal((await open([{ ...official.cipher, data: official.cipher.data.replace('format_version', 'format\\u005fversion') }])).length, 1);
   console.warn = warn;
@@ -541,12 +542,12 @@ globalThis.chrome = {
 };
 await import(`./background.js?offline=${Date.now()}`);
 const sendRuntime = (message, sender = { tab: { id: 1 }, url: 'https://one.example/' }) => new Promise((resolve) => {
+  let waiting = false, answered = false;
   for (const listener of runtimeListeners) {
-    let answered = false;
     const reply = (value) => { answered = true; resolve(value); };
-    const ret = listener(message, sender, reply);
-    if (ret !== true && !answered) resolve(undefined);
+    if (listener(message, sender, reply) === true) waiting = true;
   }
+  if (!waiting && !answered) resolve(undefined);
 });
 const accountA = { id: 'a', label: 'A' }, accountB = { id: 'b', label: 'B' };
 await localStore.set({ accounts: [accountA, accountB] });
@@ -1275,6 +1276,114 @@ const inpageSource = await readFile('./inpage.js', 'utf8');
 assert.equal(inpageSource.includes('popup.html#save='), false, 'the page bar cannot frame the extension popup');
 assert.equal(inpageSource.includes('attachShadow({ mode: \'closed\' })'), true, 'the save token stays in a closed extension bar');
 assert.match(inpageSource, /addEventListener\('click', async \(e\) => \{[^}]*elementFromPoint/, 'a menu click fills only when it hit the visible menu');
+
+// Warden's vault tab: what was ported from the Android app (tools.js, data.js, vault.js)
+{
+  const T = await import('./tools.js'), D = await import('./data.js'), V = await import('./vault.js');
+  // generator
+  for (let i = 0; i < 200; i++) { const p = T.pin(4); assert.ok(/^\d{4}$/.test(p) && !T.isObviousPin(p)); }
+  assert.ok(T.isObviousPin('1234') && T.isObviousPin('9876') && T.isObviousPin('0000') && T.isObviousPin('8901') && !T.isObviousPin('1357'));
+  const pw = T.password({ ...T.PASSWORD_DEFAULTS, length: 30, minDigits: 4, minSymbols: 3 });
+  assert.equal(pw.length, 30);
+  assert.ok((pw.match(/\d/g) || []).length >= 4 && (pw.match(/[^A-Za-z0-9]/g) || []).length >= 3 && !/[Il1O0o]/.test(pw));
+  assert.equal(T.plusAddress('me@x.com', 'https://www.github.com/login'), 'me+github@x.com');
+  // Markdown is escaped: only Warden's own tags come out
+  const md = T.markdown('# Hi\n- [x] done\n**b** <img src=x onerror=alert(1)> [l](javascript:alert(1)) https://ok.example.');
+  assert.ok(md.includes('<h3>Hi</h3>') && md.includes('md-check done') && md.includes('<strong>b</strong>') && md.includes('&lt;img') && !md.includes('<img') && !md.includes('href="javascript'));
+  assert.ok(md.includes('<a href="https://ok.example"'), 'a bare link loses the full stop after it');
+  // templates and Wi-Fi codes
+  const wifi = { type: 2, name: 'Casa', fields: [{ name: 'Network name', value: 'My;Net', type: 0 }, { name: 'Password', value: 'p:w', type: 1 }, { name: 'Security', value: 'WPA2', type: 0 }] };
+  assert.equal(T.templateOf(wifi).id, 'wifi');
+  assert.equal(T.wifiQrText(wifi), 'WIFI:T:WPA;S:My\\;Net;P:p\\:w;;');
+  assert.equal(T.templateOf({ type: 1, fields: [{ name: 'Network name' }, { name: 'Password' }] }), null, 'the type has to match too');
+  // Watchtower
+  const L = (id, password, uri, extra = {}) => ({ id, a: 'x', type: 1, name: id, deleted: false, problems: 0, fields: [], login: { username: 'u', password, totp: '', passkeys: 0, uris: [{ uri }] }, ...extra });
+  const rep = T.report([L('a', 'password1', 'https://a.example'), L('b', 'password1', 'http://b.example'), L('c', 'Xk9!fQ2#mZ7$wR4&', 'https://c.example'),
+    { id: 'card', a: 'x', type: 3, name: 'card', deleted: false, fields: [], card: { expMonth: '1', expYear: '2020' } }], { twoFactor: new Set(['c.example']), now: new Date(2026, 5, 1) });
+  assert.equal(rep.reused.length, 1);
+  assert.deepEqual(rep.weak.map((i) => i.id).sort(), ['a', 'b']);
+  assert.deepEqual(rep.unsecured.map((i) => i.id), ['b']);
+  assert.deepEqual(rep.inactive2fa.map((i) => i.id), ['c']);
+  assert.equal(rep.expiring[0][1], 'Expired');
+  assert.ok(rep.score < 75);
+  assert.ok(!T.isInsecure('http://192.168.1.1') && !T.isInsecure('http://nas.local') && T.isInsecure('http://example.com'));
+  // imports
+  const lp = await D.readImport('lastpass', new TextEncoder().encode('url,username,password,totp,extra,name,grouping,fav\nhttps://a.example,ann,pw,,,A,Work\\Team,1\n' +
+    'http://sn,,,,"NoteType:Credit Card\nName on Card:Ann Lee\nType:Visa\nNumber:4111111111111111\nSecurity Code:123\nExpiration Date:March,2030\nNotes:keep safe",Card,,0\n'));
+  assert.equal(lp.items.length, 2);
+  assert.deepEqual([lp.items[0].folder, lp.items[0].draft.favorite, lp.items[0].draft.login.uris[0]], ['Work/Team', true, 'https://a.example']);
+  assert.deepEqual([lp.items[1].draft.type, lp.items[1].draft.card.number, lp.items[1].draft.card.expMonth, lp.items[1].draft.notes], [3, '4111111111111111', '3', 'keep safe']);
+  const kp = await D.readImport('keeper', new TextEncoder().encode(JSON.stringify({ records: [{ title: 'K', login: 'k', password: 'kp', login_url: 'https://k.example', custom_fields: { '$oneTimeCode::1': 'otpauth://totp/x?secret=JBSWY3DP', 'text:Security Question': 'blue' }, folders: [{ folder: 'F' }] }] })));
+  assert.deepEqual([kp.items[0].draft.login.totp.startsWith('otpauth'), kp.items[0].folder, kp.items[0].draft.fields[0].name], [true, 'F', 'Security Question']);
+  const op = await D.readImport('1password', new TextEncoder().encode('Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nGit,https://git.example,g,gp,,true,false,dev,hi\n'));
+  assert.deepEqual([op.items[0].draft.name, op.items[0].draft.favorite, op.items[0].draft.notes], ['Git', true, 'hi\n\nTags: dev']);
+  // a 1PUX file (a zip with export.data), deflated
+  const pux = { accounts: [{ vaults: [{ attrs: { name: 'Private' }, items: [
+    { item: { categoryUuid: '002', favIndex: 1, overview: { title: 'Visa' }, details: { sections: [{ fields: [{ id: 'ccnum', value: { creditCardNumber: '4242424242424242' } }, { id: 'cvv', value: { concealed: '321' } }, { id: 'expiry', value: { monthYear: 203012 } }, { id: 'pin', title: 'PIN', value: { concealed: '9999' } }] }] } } },
+    { item: { categoryUuid: '006', overview: { title: 'Doc' }, details: {} } }] }] }] };
+  const zlib = await import('node:zlib');
+  const name = Buffer.from('export.data'), data = zlib.deflateRawSync(Buffer.from(JSON.stringify(pux)));
+  const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(data.length, 18); lh.writeUInt16LE(name.length, 26);
+  const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(data.length, 20); cd.writeUInt16LE(name.length, 28); cd.writeUInt32LE(0, 42);
+  const local1 = Buffer.concat([lh, name, data]), central = Buffer.concat([cd, name]);
+  const eocd = Buffer.alloc(22); eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10); eocd.writeUInt32LE(central.length, 12); eocd.writeUInt32LE(local1.length, 16);
+  const p1 = await D.readImport('1password', new Uint8Array(Buffer.concat([local1, central, eocd])));
+  assert.equal(p1.format, '1PUX');
+  assert.equal(p1.documents, 1, 'documents are left out');
+  assert.deepEqual([p1.items[0].draft.type, p1.items[0].draft.card.number, p1.items[0].draft.card.code, p1.items[0].draft.card.expMonth, p1.items[0].draft.card.expYear, p1.items[0].draft.fields[0].name],
+    [3, '4242424242424242', '321', '12', '2030', 'PIN']);
+  // exports: Bitwarden's formats, and a password-protected one that opens again
+  const model = { folders: [{ id: 'f1', name: 'Work' }], items: [
+    { id: 'i1', type: 1, name: 'A, "quoted"', notes: 'n', folderId: 'f1', favorite: true, reprompt: false, deleted: false, organizationId: null, problems: 0, fields: [{ name: 'k', value: 'v', type: 0 }], history: [],
+      login: { username: 'u', password: 'p', totp: '', uris: [{ uri: 'https://a.example', match: null }] } },
+    { id: 'i2', type: 3, name: 'Card', notes: '', folderId: null, favorite: false, reprompt: false, deleted: false, organizationId: null, problems: 0, fields: [], history: [], card: { number: '4111' } },
+    { id: 'i3', type: 1, name: 'Org', deleted: false, organizationId: 'o', problems: 0, fields: [], history: [], login: { uris: [] } }] };
+  const json = JSON.parse(D.exportJson(model));
+  assert.deepEqual([json.items.length, json.items[1].card.number, json.folders[0].name], [2, '4111', 'Work'], 'personal items only');
+  const csvOut = D.exportCsv(model);
+  assert.equal(D.csv(csvOut)[1][3], 'A, "quoted"', 'CSV quoting round-trips');
+  assert.equal(D.csv(csvOut).length, 2, 'CSV holds logins and notes only');
+  const prot = JSON.parse(await D.exportPasswordProtected(model, 'correct horse'));
+  const pkey = await D.protectedKey('correct horse', prot.salt, prot.kdfIterations);
+  assert.equal(JSON.parse(new TextDecoder().decode(await bw.decrypt(prot.data, pkey))).items.length, 2);
+  const back = await D.readImport('bitwarden', new TextEncoder().encode(JSON.stringify(prot)), async () => 'correct horse');
+  assert.deepEqual([back.items.length, back.items[0].folder, back.items[0].draft.login.password], [2, 'Work', 'p']);
+  await assert.rejects(D.readImport('bitwarden', new TextEncoder().encode(JSON.stringify(prot)), async () => 'wrong'), /Wrong password/);
+  // the request for every item type round-trips through readItem
+  const userKey = crypto.getRandomValues(new Uint8Array(64)), keys = { user: userKey, orgs: {} };
+  for (const draft of [
+    { type: 3, name: 'C', notes: '', fields: [{ name: 'PIN', value: '1', type: 1 }], card: { cardholderName: 'Z', number: '4111 1111', code: '1', expMonth: '1', expYear: '2030' } },
+    { type: 4, name: 'I', notes: '# n', fields: [], identity: { firstName: 'A', city: 'B' } },
+    { type: 5, name: 'S', notes: '', fields: [], ssh: { privateKey: 'priv', publicKey: 'pub', fingerprint: 'fp' } },
+    { type: 1, name: 'L', notes: '', fields: [], login: { username: 'u', password: 'p', totp: 'JBSWY3DP', uris: ['https://x.example', ''] } }]) {
+    const req = await V.request(draft, null, userKey, userKey);
+    const item = await V.readItem({ ...req, id: 'x', revisionDate: 'now' }, keys, 'acct');
+    assert.equal(item.name, draft.name);
+    if (draft.card) assert.deepEqual([item.card.number, item.fields[0].value], ['41111111', '1'], 'spaces leave card numbers');
+    if (draft.identity) assert.deepEqual(item.identity, draft.identity);
+    if (draft.ssh) assert.deepEqual(item.ssh, draft.ssh);
+    if (draft.login) assert.deepEqual([item.login.password, item.login.uris.length], ['p', 1], 'empty websites are dropped');
+  }
+  // an edit keeps the old password in the history, and fields Warden doesn't edit
+  const req1 = await V.request({ type: 1, name: 'L', fields: [], login: { username: 'u', password: 'old', uris: [] } }, null, userKey, userKey);
+  const item1 = await V.readItem({ ...req1, id: 'x', revisionDate: 'r1', login: { ...req1.login, fido2Credentials: [{ credentialId: 'keep' }] } }, keys, 'acct');
+  const req2 = await V.request({ type: 1, name: 'L', fields: [], login: { username: 'u', password: 'new', uris: [] } }, item1, userKey, userKey);
+  assert.equal(new TextDecoder().decode(await bw.decrypt(req2.passwordHistory[0].password, userKey)), 'old');
+  assert.deepEqual([req2.login.fido2Credentials[0].credentialId, req2.lastKnownRevisionDate], ['keep', 'r1']);
+  // offline changes fold together
+  let ops = V.fold([], { op: 'save', id: 'local-1', new: true, request: { name: 'a', lastKnownRevisionDate: 'x' } });
+  ops = V.fold(ops, { op: 'save', id: 'local-1', new: false, request: { name: 'b' } });
+  assert.deepEqual(ops, [{ op: 'save', id: 'local-1', new: true, request: { name: 'b' } }], 'an edit of a new item stays new');
+  assert.deepEqual(V.fold(ops, { op: 'trash', id: 'local-1' }), [], 'trashing a never-sent item forgets it');
+  ops = V.fold([{ op: 'save', id: 's1', new: false, request: { lastKnownRevisionDate: 'r0', name: 'a' } }], { op: 'save', id: 's1', new: false, request: { lastKnownRevisionDate: 'r9', name: 'b' } });
+  assert.equal(ops[0].request.lastKnownRevisionDate, 'r0', 'the server still has the revision the first edit started from');
+  const ov = V.overlay({ ciphers: [{ id: 's1', name: 'old' }, { id: 's2', name: 'two' }] }, [{ op: 'save', id: 's1', request: { name: 'new' } }, { op: 'trash', id: 's2' }]);
+  assert.deepEqual([ov.ciphers[0].name, ov.ciphers[0]._wardenPending, !!ov.ciphers[1].deletedDate], ['new', true, true]);
+  assert.ok(V.offline(new TypeError('Failed to fetch')) && !V.offline(new Error('POST /x failed (400): no')));
+  // Steam Guard codes
+  assert.match((await bw.totp('steam://JBSWY3DPEHPK3PXP')).code, /^[23456789BCDFGHJKMNPQRTVWXY]{5}$/);
+  console.log('vault tab: generator, Markdown, templates, Watchtower, imports, exports, item requests and offline queue ok');
+}
 
 if (!process.argv.includes('--integration')) process.exit(0);
 

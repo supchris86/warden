@@ -1,70 +1,200 @@
 # Warden for Brave
 
 Warden's browser extension for Brave (and Chrome, Edge or any Chromium browser). It opens the same Vaultwarden or
-Bitwarden vault as the Android app and has the same look: Geist, deep slate with cyan, rounded cards, pill buttons, letter
-icons for sites, and light or dark mode following your system.
+Bitwarden vault as the Android app, with the same look: Geist, deep slate with cyan, rounded cards, pill buttons and
+icons for sites. Light or dark mode follows your system.
+
+It comes in two parts. The **toolbar popup** is for quick filling. The **vault tab** is the whole Warden app in a
+browser tab: every item type, the tools and the settings.
 
 <p>
-  <img src="screenshots/popup-dark.png" width="300" alt="Warden popup in dark mode with logins and 2-step codes">
-  <img src="screenshots/popup-light.png" width="300" alt="Warden popup in light mode">
+  <img src="screenshots/vault-dark.png" width="640" alt="Warden's vault tab in dark mode: the rail, the vault list and a login with its 2-step code">
 </p>
 <p>
-  <img src="screenshots/menu.png" width="300" alt="Warden's login menu under a username field">
+  <img src="screenshots/vault-light.png" width="420" alt="The vault tab in light mode">
+  <img src="screenshots/watchtower.png" width="420" alt="Watchtower with the vault's score and what to fix">
+</p>
+<p>
+  <img src="screenshots/wifi.png" width="420" alt="A Wi-Fi item with a QR code guests can scan">
+  <img src="screenshots/generator.png" width="420" alt="The generator: passwords, memorable passwords, PINs and usernames">
+</p>
+<p>
+  <img src="screenshots/popup-dark.png" width="260" alt="The toolbar popup in dark mode">
+  <img src="screenshots/menu.png" width="260" alt="Warden's login menu under a username field">
   <img src="screenshots/save.png" width="300" alt="Warden offering to save a login">
 </p>
 
-## What it does
+## Contents
+
+- [The toolbar popup](#the-toolbar-popup)
+- [The vault tab](#the-vault-tab)
+- [Tools](#tools)
+- [Security](#security)
+- [In the background](#in-the-background)
+- [Features compared with Warden for Android](#features-compared-with-warden-for-android)
+- [Install in Brave](#install-in-brave)
+- [How Warden keeps your vault safe](#how-warden-keeps-your-vault-safe)
+- [Development](#development)
+- [Versions](#versions)
+- [Credits](#credits)
+
+## The toolbar popup
 
 - **Search and fill** your logins. Click a login field and that site's logins show in a menu right under it.
   **Ctrl+Shift+L** (Cmd+Shift+L on a Mac) fills the top one without opening the popup.
-- **2-step codes**: logins with a 2-step key show their code; one click copies it. It's also copied when you fill.
-- **Passkeys**: create and sign in with passkeys, stored the way Bitwarden stores them, so Warden on Android and
-  the official apps can use them too. One button hands a request back to Brave for a phone or security key.
-- **Save and update**: after you sign in somewhere, a small bar offers **Review save**; you confirm in Warden's own window.
-- **Add and edit logins**, saved on your server, plus **re-prompt** for logins that ask for the master password.
-- **More than one vault**: add as many accounts as you like (your own Vaultwarden, bitwarden.com or bitwarden.eu).
-  They show as one list, with a coloured dot for each vault.
-- **Sync** when you open it (if it's been more than 5 minutes), or straight away with the sync button (Ctrl+S).
-- **Lock** clears the keys from memory. **Never lock** keeps them on this computer, like Bitwarden's Never timeout.
+- **2-step codes**, standard and Steam Guard. One click copies the code, and it's copied when you fill too.
+- **Cards & addresses**: fill a card or an identity into a checkout, sign-up or address form.
+- **Passkeys**: create and sign in with passkeys, stored the way Bitwarden stores them, so Warden on Android and the
+  official apps can use them too. One button hands a request back to Brave for a phone or security key.
+- **Save and update**: after you sign in somewhere, a small bar offers **Review save**, and you confirm in Warden's own window.
+- **Add and edit logins**, and **re-prompt** for logins that ask for the master password.
+- **vault** opens the vault tab. **Unlock with a PIN** once you've set one.
 
-Secure notes, cards and identities aren't shown in the extension yet; use the Android app for those.
+## The vault tab
+
+Open it with **vault** in the popup, **Open the Warden vault** on the toolbar button's right-click menu, or a shortcut
+you choose at `brave://extensions/shortcuts`.
+
+**Your vault**
+- **Vault home**: Favorites, Recently used and Recently changed, which fold open and closed.
+- **A rail** with All items, Favorites, Verification codes, the categories, your folders, collections, Archive and Trash.
+- **Search** looks through names, usernames, websites, notes, cards and identities. Ctrl+F jumps to it.
+- **Item types**: logins, secure notes, cards, identities and SSH keys, plus ready-made **Wi-Fi network, bank account,
+  passport, driver's licence, software licence, server and crypto wallet** items. They're normal Bitwarden items with
+  custom fields, so every Bitwarden app can open them.
+- **Notes in Markdown**: headings, lists, checklists, quotes, code, bold, italic and links.
+- **Wi-Fi QR code**: a Wi-Fi item shows a code guests scan with their phone camera to join.
+- **Large Type**: a password in big letters, one numbered box per character.
+- **Share by link**: send someone a copy of an item through an encrypted link that deletes itself (1, 7 or 30 days;
+  once, five times or no limit; optional password). The key is only in the link.
+- **Verification codes**: live codes with a countdown, and a list of all of them.
+- **Website icons** from your own server's icon service. You can turn them off.
+- **Organizations and collections**: filter by collection. Items you may only view can't be edited.
+
+**Changing things**
+- **Add, edit, clone and delete** items of every type, with custom fields (text, hidden, yes/no). An edit starts from
+  the item exactly as the server sent it: passkeys, attachments, URI match rules and linked fields stay as they were.
+  A changed password goes into the password history, which you can show and copy.
+- **New SSH keys** are made for you (Ed25519, in OpenSSH format).
+- **Archive** (Vaultwarden 1.37 or later) and **Trash** (restore, or delete for good).
+- **Works offline**: add, edit, archive and delete with no connection. Changes are kept on this computer, marked
+  "waiting to sync", and go to the server in order as soon as it answers. If an item changed on the server meanwhile,
+  your offline version is kept as "… (changed offline)".
+- **One-tap password change**: makes a new password, copies it and opens the site's change-password page. The old one
+  stays until you say the change worked.
+- **Folders**: create them from the rail.
+- **Scan a QR code** for an authenticator key, from the tab showing it or from a picture.
+- **Attachments**: download (decrypted here), add (up to 100 MB, encrypted here with a key of their own) and delete.
+
+## Tools
+
+- **Generator**: passwords, memorable passwords (EFF large wordlist), PINs (never an obvious one) and usernames: a
+  random word, a plus address, a catch-all domain, or an **email alias** from SimpleLogin, addy.io, Firefox Relay,
+  DuckDuckGo, Fastmail or Forward Email. A history of what you copied is kept, encrypted.
+- **Send**: share text or a file by link. It's encrypted here, deletes itself after a set time or number of views, and can have a password.
+- **Watchtower**: one score for the vault, and what to fix: exposed passwords (Have I Been Pwned, with only 5
+  characters of each hash leaving the computer), compromised websites, reused and weak passwords, sites that offer
+  2-step login or passkeys you aren't using, http:// sites, expiring cards and duplicate logins.
+- **Sign-in approvals**: approve "Log in with device" from another Bitwarden app, after checking the fingerprint phrase.
+- **Import** from 1Password (1PUX or CSV), LastPass (CSV), Keeper (JSON or CSV) and Bitwarden (JSON, password-protected JSON or CSV).
+- **Export** (asks for your master password first): password protected, encrypted for this account, JSON or CSV.
+- **Emergency Kit**: a page to print with your server, email and a box for your master password, plus a QR code.
+- **Fingerprint phrase** to compare with the web vault's.
+
+## Security
+
+- **Unlock with a PIN** (Argon2id; five wrong tries removes it) or with **Windows Hello / Touch ID** (WebAuthn PRF:
+  Windows 11 or a Mac with Touch ID). The PIN also works in the popup.
+- **Straight to Windows Hello**: if you used it last time, the lock screen asks for it straight away. You can turn this off.
+- **Auto-lock** when the browser closes (the default), after a time without use, or when the computer locks.
+- **Re-prompt**: items marked to ask for the master password ask for it before showing, copying or filling.
+- **Travel mode**: keep only the folders you choose on this computer. Everything else is removed from it, not hidden.
+  Turning it off needs the master password.
+- **Clipboard**: copied passwords and codes are cleared after the time you set, but only if the clipboard still holds
+  what Warden put there.
+
+## In the background
+
+- **Breach alerts**: once a day while Warden is open, the exposed-password check runs on its own and notifies you of a
+  password in a breach it wasn't in before. Item names stay out of the notification.
+- **Automatic backups**: a password-protected export, daily or weekly, to your Downloads folder (in "Warden backups")
+  or a WebDAV server (Nextcloud, ownCloud, Synology, a NAS). The newest 10 are kept. The backup password is separate
+  from your master password.
+- **Sign-in request notifications**, checked every minute while Warden is open.
+- **Right-click menu**: **Generate a password here** in any text field; **Open the Warden vault** and **Lock Warden** on the toolbar button.
+- **Shortcuts** (set them at `brave://extensions/shortcuts`): fill the top login, open the vault, copy a new password, lock.
+
+## Features compared with Warden for Android
+
+Everything the Android app does with a vault, the extension does too, except what only makes sense on a phone:
+
+| Android | In the extension |
+|---|---|
+| Autofill service, fallback (accessibility) autofill, inline suggestions | The popup, the in-page login menu, Ctrl+Shift+L, and Cards & addresses |
+| Fingerprint and face unlock | Windows Hello / Touch ID (WebAuthn PRF), where the computer supports it |
+| Quick Settings tiles, home-screen widget, app shortcuts | Keyboard shortcuts and the right-click menu |
+| Backups to a folder through Android's file picker | Backups to the Downloads folder, or WebDAV as on Android |
+| Client certificates (mutual TLS) uploaded into the app | Brave uses the certificates in Windows' (or macOS') store and asks which one to use |
+| 2-step codes on a Pebble watch | Not in the extension (it's a phone notification) |
+| Credential Exchange with other apps on the phone | Not in the extension (an Android feature); use import and export |
+| Blocking screenshots | Not possible in a browser |
+| Approving sign-ins while Warden is locked | Approving needs the vault open |
 
 ## Install in Brave
 
 1. Download `warden-<version>-brave.zip` from the latest **Warden for Brave** release and unzip it somewhere permanent.
 2. Go to `brave://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick the `warden` folder.
+3. Click **Load unpacked** and pick the `warden` folder. To update, unzip the new version over it and click the reload
+   arrow on Warden's card.
 4. Pin Warden from the puzzle-piece menu, click it, and sign in with your server address, email and master password.
 
 Optional: in Brave's Settings → Autofill and passwords → Password Manager, turn off **Offer to save passwords** so Brave
 and Warden don't both ask.
 
-## Security
+## How Warden keeps your vault safe
 
-Your master password never leaves the popup. The vault key and the decrypted list live in the browser's memory-only
-session storage and are gone when you lock or quit the browser. Cached vault data on disk is encrypted. Nothing is filled
-without a click or the shortcut, and the in-page menu only fills on a real click on the visible menu. The extension has
-no third-party code: Argon2id, Bitwarden's V2 encryption and the rest are plain JavaScript on the browser's WebCrypto.
-See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md).
+Your master password never leaves Warden. The vault key and the decrypted list live in the browser's memory-only
+session storage and are gone when you lock or quit the browser. **Never lock** (in the popup) keeps the key on disk
+instead. The PIN and Windows Hello keep the key wrapped on disk: with Argon2id from your PIN, or with a secret your
+computer gives only after your fingerprint, face or Windows PIN. The copy kept for offline use is your vault as the
+server sends it, still encrypted.
 
-The menu and save bar on web pages use Geist too. The background sends the font to the page as data, so the extension's
-files stay unreachable from websites and sites can't probe for Warden being installed.
+Nothing is filled without a click or the shortcut, and the in-page menu only fills on a real click on the visible menu.
+Notes in Markdown are escaped: only Warden's own tags appear. The menu and save bar use Geist too, but the font is sent
+to the page as data, so the extension's files stay unreachable from websites and sites can't check for Warden.
+Watchtower downloads the public lists whole, so nothing about your vault leaves the computer. Email alias keys go only
+to that service and are kept encrypted. See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md).
 
 ## Development
 
 No build step and no dependencies.
 
 ```sh
-node test.mjs                                        # offline checks
+node test.mjs                                        # offline checks (crypto, imports, exports, Watchtower, the offline queue…)
 sh pack.sh && node test.mjs --package                # dist/warden-<version>-brave.zip, and checks it
 CHROME=$(which google-chrome) node test-browser.mjs  # the extension in a real Chromium against a fake vault and sites
+CHROME=$(which google-chrome) V2=1 node test-browser.mjs  # the same with accounts on Bitwarden's V2 encryption
 ```
 
 `SHOTS=<dir> PART=app ONLY=screenshots CHROME=… node test-browser.mjs` takes the screenshots above. CI
 (`.github/workflows/browser.yml`) runs all of it on every change under `browser/` and attaches the zip to a draft release.
 
+Files: `popup.*` (toolbar popup), `app.*`, `app-tools.js` and `ui.js` (vault tab), `vault.js` (every item type, folders,
+Sends, sync, the offline queue, approvals), `tools.js` (generator, Watchtower, templates, Markdown), `data.js` (imports and
+exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards and identities), `background.js` and
+`background-extra.js` (service worker), `offscreen.*` (clipboard), `bw.js`, `cose.js` and `argon2.js` (crypto).
+
+## Versions
+
+| Version | What's new |
+|---|---|
+| 0.2.0 | The vault tab with everything Warden for Android does with a vault: every item type and template, Markdown notes, Wi-Fi QR codes, Large Type, share links, attachments, archive, trash, folders, offline changes, one-tap password change; Generator, Send, Watchtower, sign-in approvals, import, export, Emergency Kit; PIN and Windows Hello unlock, auto-lock, clipboard clearing, travel mode, breach alerts, automatic backups; Cards & addresses in the popup; Steam Guard codes |
+| 0.1.0 | First release: BW Lite restyled with Warden's look and Geist |
+
 ## Credits
 
-Built on [BW Lite](https://github.com/yowmamasita/bw-lite) by Ben Adrian Sarmiento (MIT), restyled for Warden. This folder
-stays under the MIT licence (see [LICENSE](LICENSE)). Geist by Vercel: SIL Open Font License 1.1 ([fonts/OFL.txt](fonts/OFL.txt)).
+Built on [BW Lite](https://github.com/yowmamasita/bw-lite) by Ben Adrian Sarmiento (MIT), extended and restyled for
+Warden. This folder stays under the MIT licence (see [LICENSE](LICENSE)). Geist by Vercel: SIL Open Font License 1.1
+([fonts/OFL.txt](fonts/OFL.txt)). EFF large wordlist: CC BY 3.0 US. [QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator)
+by Kazuhiko Arase: MIT. [jsQR](https://github.com/cozmo/jsQR): Apache 2.0 ([vendor/jsqr-LICENSE.txt](vendor/jsqr-LICENSE.txt)).
 The Public Suffix List (`vendor/`) is under the Mozilla Public License 2.0. Not affiliated with Bitwarden, Inc.

@@ -100,7 +100,8 @@ async function vaultServer(q, r) {
   const send = (status, j) => { r.writeHead(status, { 'Content-Type': 'application/json' }); r.end(j === undefined ? '' : JSON.stringify(j)); };
   server.log.push(`${q.method} ${path}`);
   const snapshot = path === '/api/sync' && users.get(JSON.parse(Buffer.from((q.headers.authorization || '').split('.')[1] || 'e30', 'base64url')).sub);
-  const synced = snapshot && { profile: { privateKey: snapshot.privateKey, organizations: snapshot.orgs }, ciphers: structuredClone([...snapshot.ciphers.values()]), domains: snapshot.domains };
+  const synced = snapshot && { profile: { id: snapshot.email, email: snapshot.email, privateKey: snapshot.privateKey, organizations: snapshot.orgs }, ciphers: structuredClone([...snapshot.ciphers.values()]), domains: snapshot.domains,
+    folders: [...(snapshot.folders?.values() || [])], sends: [...(snapshot.sends?.values() || [])], collections: [] };
   await server.delay?.(path);
   const failure = server.fail?.(path);
   if (failure) return send(failure.status, failure.body || {});
@@ -125,11 +126,33 @@ async function vaultServer(q, r) {
     return user.mail = String(100000 + ++user.mails), send(200);
   }
   if (synced) return send(200, { ...synced, ciphers: await Promise.all(synced.ciphers.map((c) => toClient(snapshot, c))) });
+  if (path.startsWith('/icons/')) return send(404);
   const user = users.get(JSON.parse(Buffer.from(q.headers.authorization.split('.')[1], 'base64url')).sub);
   if (path === '/api/accounts/profile') return send(200, { privateKey: user.privateKey });
+  // what Warden's vault tab uses besides: folders, archive, the trash, Sends, imports and sign-in requests
+  user.folders ??= new Map(); user.sends ??= new Map();
+  if (path === '/api/folders' && q.method === 'POST') { const f = { id: crypto.randomUUID(), name: JSON.parse(text).name, revisionDate: revision() }; user.folders.set(f.id, f); return send(200, f); }
+  const folderId = path.match(/^\/api\/folders\/([\w-]+)$/)?.[1];
+  if (folderId) {
+    if (q.method === 'DELETE') { user.folders.delete(folderId); for (const c of user.ciphers.values()) if (c.folderId === folderId) c.folderId = null; return send(200); }
+    const f = { ...user.folders.get(folderId), name: JSON.parse(text).name, revisionDate: revision() }; user.folders.set(folderId, f); return send(200, f);
+  }
+  if (path === '/api/sends' && q.method === 'POST') { const sd = { ...JSON.parse(text), id: crypto.randomUUID(), accessId: `a${user.sends.size}`, accessCount: 0, revisionDate: revision() }; user.sends.set(sd.id, sd); return send(200, sd); }
+  const sendId = path.match(/^\/api\/sends\/([\w-]+)$/)?.[1];
+  if (sendId && q.method === 'DELETE') return user.sends.delete(sendId), send(200);
+  if (path === '/api/auth-requests') return send(200, { data: user.authRequests || [] });
+  if (path === '/api/ciphers/import') {
+    const j = JSON.parse(text), made = [];
+    for (const f of j.folders) if (!f.id) { f.id = crypto.randomUUID(); user.folders.set(f.id, { id: f.id, name: f.name, revisionDate: revision() }); }
+    j.ciphers.forEach((c, n) => { const id = crypto.randomUUID(), rel = j.folderRelationships.find((x) => x.key === n); user.ciphers.set(id, { edit: true, viewPassword: true, deletedDate: null, ...c, id, folderId: rel ? j.folders[rel.value].id : null, revisionDate: revision() }); made.push(id); });
+    return send(200);
+  }
   const [, id, action] = path.match(/^\/api\/ciphers(?:\/([\w-]+))?(?:\/(\w+))?$/) || [];
   const stored = user.ciphers.get(id);
   if (action === 'delete') return stored.deletedDate = revision(), send(200);
+  if (action === 'restore') return stored.deletedDate = null, stored.revisionDate = revision(), send(200, await toClient(user, stored));
+  if (action === 'archive' || action === 'unarchive') return stored.archivedDate = action === 'archive' ? revision() : null, stored.revisionDate = revision(), send(200, await toClient(user, stored));
+  if (q.method === 'DELETE' && id && !action) return user.ciphers.delete(id), send(200);
   const j = JSON.parse(text);
   if (!j.organizationId && j.encryptedByKeyId !== (user.key.length > 64 ? cose.keyId(user.key) : undefined)) return send(400, { message: 'Cipher was not encrypted with the current user key. Please try again.' });
   if (stored && j.lastKnownRevisionDate !== stored.revisionDate) { // what Vaultwarden and Bitwarden answer
@@ -357,6 +380,7 @@ async function chrome(bin, profile) {
       },
       close: () => send('Target.closeTarget', { targetId }).catch(() => {}), cdp,
       shot: async (file) => writeFile(file, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')),
+      size: (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
       front: () => cdp('Page.bringToFront'),
     };
     sessions.set(targetId, page);
@@ -2507,7 +2531,7 @@ test('edit: URL match types stay with their URLs', async () => {
 
 test('a re-prompt login whose code cannot be made says so', async () => {
   const c = [...ben.ciphers.values()].find((x) => x.login.totp && !x.reprompt && x.login.uris.length === 1 && x.name);
-  const id = await addCipher(ben, { name: 'Odd', username: 'odd', totp: 'steam://JBSWY3DP', uris: [], reprompt: 1 });
+  const id = await addCipher(ben, { name: 'Odd', username: 'odd', totp: 'steam://0189', uris: [], reprompt: 1 });
   assert.ok(c);
   const p = await popupTab();
   const n = server.log.length;
@@ -3165,6 +3189,169 @@ test('a vault from version 0.2 is carried over', async () => {
   await p.close();
 });
 
+// --- Warden's vault tab (app.html): every item type, tools, settings -------------------------------------------------
+const appTab = async (hash = '') => { const p = await b.open(`${b.base}app.html${hash}`); await until('the vault tab', () => p.eval(() => !!document.querySelector('#app')?.children.length)); return p; };
+const appForm = (page, fields) => page.eval((f) => {
+  for (const [label, v] of Object.entries(f)) {
+    const l = [...document.querySelectorAll('label')].find((x) => x.firstChild?.textContent?.toLowerCase().startsWith(label.toLowerCase()));
+    if (!l) throw new Error(`no field ${label} in: ${document.body.innerText.replace(/\s+/g, ' ').slice(0, 300)}`);
+    const el = l.querySelector('input, textarea, select');
+    el.value = v;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}, fields);
+// A button in the open dialog (Warden's dialogs sit over the page, whose buttons may say the same)
+const dlgButton = (p, label) => until(`the button ${label}`, () => p.eval((l) => { const d = [...document.querySelectorAll('dialog[open]')].at(-1); const x = d && [...d.querySelectorAll('button')].find((y) => y.textContent === l); if (!x) throw new Error(`no ${l} in a dialog`); x.click(); return true; }, label));
+// With more than one vault open, Warden asks which one: the first (Home)
+const pickVault = (p) => p.eval(() => { const d = [...document.querySelectorAll('dialog[open]')].at(-1); if (d?.textContent.includes('Which vault?')) d.querySelector('button').click(); });
+const navTo = (p, label) => p.eval((l) => { const a = [...document.querySelectorAll('a.nav')].find((x) => x.querySelector('.lbl')?.textContent === l) || [...document.querySelectorAll('a.nav')].find((x) => x.querySelector('.lbl')?.textContent.startsWith(`${l} · `)); if (!a) throw new Error(`no ${l} in the rail`); a.click(); }, label);
+const openNamed = (p, name) => until(`the item ${name}`, () => p.eval((n) => { const it = [...document.querySelectorAll('.item')].find((x) => x.querySelector('b')?.textContent === n); if (!it) throw new Error(`no ${n} in: ${document.body.innerText.replace(/\s+/g, ' ').slice(0, 300)}`); it.click(); return true; }, name));
+async function rawCipher(user, type, name, fields) {
+  const e = (x) => (x ? bw.encrypt(x, user.key) : null), id = crypto.randomUUID();
+  const enc = async (o) => Object.fromEntries(await Promise.all(Object.entries(o).map(async ([k, v]) => [k, await e(v)])));
+  user.ciphers.set(id, { id, type, revisionDate: revision(), deletedDate: null, edit: true, viewPassword: true, reprompt: 0, name: await e(name), notes: await e(fields.notes), login: null,
+    ...(type === 2 && { secureNote: { type: 0 } }), ...(type === 3 && { card: await enc(fields.card) }), ...(type === 4 && { identity: await enc(fields.identity) }), ...(type === 5 && { sshKey: await enc(fields.ssh) }),
+    fields: fields.fields ? await Promise.all(fields.fields.map(async (f) => ({ name: await e(f.name), value: await e(f.value), type: f.type, linkedId: null }))) : null });
+  return id;
+}
+const reload2 = async (p) => { await p.eval(() => { window.old = true; setTimeout(() => location.reload()); }); await until('the reload', () => p.eval(() => !window.old && !!document.querySelector('#app')?.children.length)); };
+const plain = async (user, c, path) => { const key = c.key ? await bw.decrypt(c.key, user.key) : user.key; return new TextDecoder().decode(await bw.decrypt(path(c), key)); };
+
+test('vault tab: every item type, Markdown notes, Wi-Fi codes, and a new card', async () => {
+  await rawCipher(ben, 3, 'Visa card', { card: { cardholderName: 'Ben Doe', brand: 'Visa', number: '4111111111111111', expMonth: '4', expYear: '2031', code: '123' } });
+  await rawCipher(ben, 4, 'Me', { identity: { firstName: 'Ben', lastName: 'Doe', email: 'ben@site.example', city: 'Springfield' } });
+  await rawCipher(ben, 2, 'Plans', { notes: '# Trip\n- [x] tickets\n- [ ] **hotel** <script>x</script>' });
+  await rawCipher(ben, 2, 'Home Wi-Fi', { fields: [{ name: 'Network name', value: 'Casa', type: 0 }, { name: 'Password', value: 'wifi-pass', type: 1 }, { name: 'Security', value: 'WPA2', type: 0 }] });
+  await rawCipher(ben, 5, 'Deploy key', { ssh: { privateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----', publicKey: 'ssh-ed25519 AAAA', keyFingerprint: 'SHA256:xyz' } });
+  const p = await appTab();
+  await shows(p, 'Recently changed');
+  await navTo(p, 'Cards');
+  await openNamed(p, 'Visa card');
+  await shows(p, 'Security code');
+  assert.ok(!(await text(p)).includes('4111'), 'the number is hidden until shown');
+  await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.title === 'Show')?.click());
+  await shows(p, '4111 1111 1111 1111');
+  await navTo(p, 'Identities');
+  await openNamed(p, 'Me');
+  await shows(p, 'Springfield');
+  await navTo(p, 'Secure notes');
+  await openNamed(p, 'Plans');
+  await until('the note as Markdown', () => p.eval(() => !!document.querySelector('.notes h3') && !document.querySelector('.notes script') && !!document.querySelector('.notes strong')));
+  await openNamed(p, 'Home Wi-Fi');
+  await shows(p, 'Join this network');
+  assert.ok(await has(p, '.qr svg'), 'a Wi-Fi item shows its QR code');
+  await navTo(p, 'SSH keys');
+  await openNamed(p, 'Deploy key');
+  await shows(p, 'SHA256:xyz');
+  // a new card through the editor
+  await button(p, 'New');
+  await dlgButton(p, 'Card');
+  await sleep(200); await pickVault(p);
+  await shows(p, 'New card');
+  await appForm(p, { Name: 'Amex', 'Name on card': 'Ben Doe', Number: '378282246310005', 'Expiry month': '12', 'Expiry year': '2030', 'Security code': '9999' });
+  await button(p, 'Create');
+  const made = await until('the card on the server', async () => [...ben.ciphers.values()].find((c) => c.type === 3 && c.key && c.card?.number));
+  assert.equal(await plain(ben, made, (c) => c.card.number), '378282246310005');
+  assert.equal(await plain(ben, made, (c) => c.name), 'Amex');
+  await shows(p, 'Name on card');
+  await p.close();
+});
+
+test('vault tab: archive, trash, restore, favorites and folders', async () => {
+  const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
+  const p = await appTab();
+  await navTo(p, 'Logins');
+  await openNamed(p, 'Archivable');
+  await button(p, 'Archive');
+  await until('archived on the server', async () => !!ben.ciphers.get(id).archivedDate);
+  await navTo(p, 'Archive');
+  await openNamed(p, 'Archivable');
+  await button(p, 'Take out of archive');
+  await until('back in the vault', async () => !ben.ciphers.get(id).archivedDate);
+  await navTo(p, 'Logins');
+  await openNamed(p, 'Archivable');
+  await button(p, 'Delete');
+  await dlgButton(p, 'Move to trash');
+  await until('in the trash', async () => !!ben.ciphers.get(id).deletedDate);
+  await navTo(p, 'Trash');
+  await openNamed(p, 'Archivable');
+  await button(p, 'Restore');
+  await until('restored', async () => !ben.ciphers.get(id).deletedDate);
+  await p.eval(() => [...document.querySelectorAll('.rail .sect button')].find((x) => x.title === 'New folder').click());
+  await sleep(200); await pickVault(p);
+  await until('the folder dialog', () => has(p, 'dialog[open] input'));
+  await appForm(p, { Name: 'Travel' });
+  await dlgButton(p, 'Create');
+  await until('the folder on the server', async () => ben.folders && [...ben.folders.values()].length === 1);
+  const [folder] = ben.folders.values();
+  assert.equal(new TextDecoder().decode(await bw.decrypt(folder.name, ben.key)), 'Travel');
+  await shows(p, 'Travel');
+  await navTo(p, 'Travel');
+  await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.title === 'Rename folder').click());
+  await until('the rename dialog', () => has(p, 'dialog[open] input'));
+  await appForm(p, { Name: 'Trips' });
+  await dlgButton(p, 'Rename');
+  await until('renamed on the server', async () => new TextDecoder().decode(await bw.decrypt([...ben.folders.values()][0].name, ben.key)) === 'Trips');
+  await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.title === 'Delete folder').click());
+  await dlgButton(p, 'Delete');
+  await until('deleted on the server', async () => ben.folders.size === 0);
+  await p.close();
+});
+
+test('vault tab: generator, Send, Watchtower, import, export and settings', async () => {
+  const p = await appTab();
+  await navTo(p, 'Generator');
+  await until('a password', () => p.eval(() => document.querySelector('.gen-out')?.textContent.length === 20));
+  await button(p, 'PIN');
+  await until('a PIN', () => p.eval(() => /^\d{6}$/.test(document.querySelector('.gen-out').textContent)));
+  await button(p, 'Memorable');
+  await until('words', () => p.eval(() => document.querySelector('.gen-out').textContent.split('-').length === 5));
+  await navTo(p, 'Send');
+  await button(p, 'New text Send');
+  await sleep(200); await pickVault(p);
+  await until('the Send dialog', () => has(p, 'dialog[open] textarea'));
+  await appForm(p, { Name: 'Door code', Text: '4321' });
+  await dlgButton(p, 'Make link');
+  await until('the Send on the server', async () => ben.sends?.size === 1);
+  const [sd] = ben.sends.values();
+  const material = await bw.decrypt(sd.key, ben.key);
+  const k = await crypto.subtle.importKey('raw', material, 'HKDF', false, ['deriveBits']);
+  const sendKey = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('bitwarden-send'), info: new TextEncoder().encode('send') }, k, 512));
+  assert.equal(new TextDecoder().decode(await bw.decrypt(sd.text.text, sendKey)), '4321');
+  await navTo(p, 'Watchtower');
+  await shows(p, 'logins checked');
+  await navTo(p, 'Import');
+  await shows(p, 'Choose the export file');
+  await navTo(p, 'Export');
+  await shows(p, 'Password protected');
+  await navTo(p, 'Settings');
+  await shows(p, 'Travel mode');
+  await shows(p, 'Fingerprint phrase');
+  await p.close();
+});
+
+test('vault tab: lock, then unlock with a PIN', async () => {
+  const p = await appTab('#view=settings');
+  await shows(p, 'Set PIN');
+  await button(p, 'Set PIN');
+  await until('the PIN dialog', () => has(p, 'dialog[open] input'));
+  await appForm(p, { '4 to 12 digits': '2468' });
+  await dlgButton(p, 'Next');
+  await until('the second PIN dialog', () => p.eval(() => document.querySelector('dialog[open]')?.textContent.includes('same PIN')));
+  await appForm(p, { 'The same PIN again': '2468' });
+  await dlgButton(p, 'Set PIN');
+  await shows(p, 'Five wrong tries');
+  await navTo(p, 'Lock');
+  await shows(p, 'Warden is locked');
+  await p.eval(() => { const i = document.querySelector('input[placeholder="PIN"]'); i.value = '1111'; i.form.requestSubmit(); });
+  await shows(p, 'Wrong PIN (4 tries left)');
+  await p.eval(() => { const i = document.querySelector('input[placeholder="PIN"]'); i.value = '2468'; i.form.requestSubmit(); });
+  await shows(p, 'Travel mode');
+  assert.ok(await has(p, 'nav.rail'), 'the vault is open again');
+  await p.close();
+});
+
 // SHOTS=<dir>: pictures of the popup, the page menu and the save bar for the README (ONLY=screenshots PART=app)
 if (process.env.SHOTS) test('screenshots', async () => {
   const D = process.env.SHOTS;
@@ -3191,6 +3378,29 @@ if (process.env.SHOTS) test('screenshots', async () => {
   await m.shot(`${D}/menu.png`);
   await writeFile(`${D}/menu.json`, JSON.stringify([await box(m, '#user'), await box(m, 'bwlite-menu')]));
   await m.close();
+  // the vault tab: a login with a code, Watchtower, the generator, a Wi-Fi item, in both themes
+  await addCipher(ben, { name: 'GitHub', username: 'alex@example.com', password: 'Xk9!fQ2#mZ7$wR4&pL', totp: T, uris: ['https://github.example/login'], notes: 'Recovery codes are in the **Plans** note.' });
+  await rawCipher(ben, 3, 'Visa', { card: { cardholderName: 'Alex Doe', brand: 'Visa', number: '4111111111111111', expMonth: '4', expYear: '2031', code: '123' } });
+  await rawCipher(ben, 4, 'Alex Doe', { identity: { firstName: 'Alex', lastName: 'Doe', email: 'alex@example.com', city: 'Springfield' } });
+  await rawCipher(ben, 2, 'Home Wi-Fi', { fields: [{ name: 'Network name', value: 'Casa', type: 0 }, { name: 'Password', value: 'correct-horse', type: 1 }, { name: 'Security', value: 'WPA2', type: 0 }] });
+  await rawCipher(ben, 2, 'Plans', { notes: '# Trip\n- [x] Tickets\n- [ ] **Hotel**\n\nCheck in by 3pm. Details at https://hotel.example' });
+  for (const theme of ['dark', 'light']) {
+    const v = await appTab();
+    await v.size(1280, 800);
+    await v.eval((t) => chrome.storage.local.set({ settings: { theme: t, icons: false } }), theme);
+    await reload2(v);
+    await shows(v, 'Recently changed');
+    await openNamed(v, 'GitHub');
+    await shows(v, 'Verification code');
+    await sleep(600);
+    await v.shot(`${D}/vault-${theme}.png`);
+    if (theme === 'dark') {
+      await navTo(v, 'Secure notes'); await openNamed(v, 'Home Wi-Fi'); await sleep(400); await v.shot(`${D}/wifi.png`);
+      await navTo(v, 'Watchtower'); await shows(v, 'logins checked'); await sleep(400); await v.shot(`${D}/watchtower.png`);
+      await navTo(v, 'Generator'); await sleep(400); await v.shot(`${D}/generator.png`);
+    }
+    await v.close();
+  }
   const s = await visit(url('never'));
   await submitLogin(s, 'alex@example.com', 'y');
   await waitAt(s, '/welcome');

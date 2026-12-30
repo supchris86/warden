@@ -89,8 +89,7 @@ const decStr = async (s, key) => (s ? td.decode(await decrypt(s, key)) : '');
 
 export async function encrypt(data, key) {
   if (isV2(key)) {
-    if (typeof data !== 'string') throw new Error('Only text can be encrypted with a V2 key');
-    return `7.${b64(await cose.encryptText(data, key))}`;
+    return `7.${b64(await (typeof data === 'string' ? cose.encryptText(data, key) : cose.encryptBytes(data, key)))}`;
   }
   if (typeof data === 'string') data = te.encode(data);
   const iv = crypto.getRandomValues(new Uint8Array(16));
@@ -582,6 +581,16 @@ function base32(s) {
 export async function totp(secret, now = Date.now()) {
   if (typeof secret !== 'string' || !secret.trim()) throw new Error('Bad TOTP secret');
   let algo = 'SHA-1', digits = 6, period = 30;
+  if (/^steam:\/\//i.test(secret)) { // Steam Guard: 5 characters from Steam's own alphabet, every 30 seconds
+    const key = base32(secret.slice(8));
+    if (!key.length) throw new Error('Bad TOTP secret');
+    const counter = new Uint8Array(8);
+    for (let t = Math.floor(now / 30000), i = 7; i >= 0; i--, t = Math.floor(t / 256)) counter[i] = t & 0xff;
+    const h = await hmac(key, counter, 'SHA-1'), o = h[19] & 0xf;
+    let n = ((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3], code = '';
+    for (let i = 0; i < 5; i++) { code += '23456789BCDFGHJKMNPQRTVWXY'[n % 26]; n = Math.floor(n / 26); }
+    return { code, remaining: 30 - (Math.floor(now / 1000) % 30), period: 30 };
+  }
   if (/^otpauth:/i.test(secret)) {
     const q = new URL(secret).searchParams;
     secret = q.get('secret') || '';
@@ -600,5 +609,8 @@ export async function totp(secret, now = Date.now()) {
   const h = await hmac(key, counter, algo);
   const o = h[h.length - 1] & 0xf;
   const n = (((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 10 ** digits;
-  return { code: String(n).padStart(digits, '0'), remaining: period - (Math.floor(now / 1000) % period) };
+  return { code: String(n).padStart(digits, '0'), remaining: period - (Math.floor(now / 1000) % period), period };
 }
+
+// For vault.js (every item type, folders, Sends): the same primitives this file uses.
+export { isSealed, openSealed, rsaDecrypt, sha256, PASSKEY_FIELDS, hmac, concat };

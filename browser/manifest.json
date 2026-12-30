@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Warden",
-  "version": "0.1.0",
-  "description": "Warden for Brave: your Vaultwarden or Bitwarden logins, autofill, 2-step codes and passkeys, in Warden's look.",
+  "version": "0.2.0",
+  "description": "Warden for Brave: your whole Vaultwarden or Bitwarden vault, autofill, 2-step codes, passkeys and tools, in Warden's look.",
   "homepage_url": "https://github.com/supchris86/warden",
   "minimum_chrome_version": "121",
   "icons": {
@@ -58,7 +58,15 @@
     "storage",
     "activeTab",
     "scripting",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "alarms",
+    "idle",
+    "notifications",
+    "offscreen",
+    "clipboardRead",
+    "clipboardWrite",
+    "contextMenus",
+    "downloads"
   ],
   "host_permissions": [
     "https://*/*",
@@ -74,6 +82,15 @@
         "mac": "Command+Shift+L"
       },
       "description": "Fill the top login for this site"
+    },
+    "open-vault": {
+      "description": "Open the Warden vault"
+    },
+    "generate-password": {
+      "description": "Copy a new password"
+    },
+    "lock": {
+      "description": "Lock Warden"
     }
   }
 }

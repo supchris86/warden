@@ -136,6 +136,8 @@ export async function decrypt(bytes, key) {
 }
 export const encryptText = (text, key) => { const b = te.encode(text); return seal(pad(b, 32 * (1 + Math.floor(b.length / 32))), key, TEXT); };
 export const wrapKey = (v1Key, key) => seal(v1Key, key, V1_KEY);
+// Raw bytes (a Send's key, for one), as CoAP's application/octet-stream (42), the way Bitwarden's SDK marks them.
+export const encryptBytes = (bytes, key) => seal(bytes, key, 42);
 
 // A vault item sealed in one piece, with a key of its own that is never used again.
 export async function openItem(bytes, key) {

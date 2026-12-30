@@ -280,12 +280,15 @@ and the fingerprint phrase, plus **Approve** and **Deny**.
 
 ## Warden for Brave
 
-A browser extension for Brave (or any Chromium browser) with Warden's look: Geist, slate and cyan, rounded cards. It
-searches and fills your logins, shows 2-step codes, saves and signs in with passkeys, offers to save new logins and lets
-you add and edit them, for one or more vaults. Install it from the latest **Warden for Brave** release (Load unpacked at
-`brave://extensions`). Details, screenshots and tests: [browser/README.md](browser/README.md).
+A browser extension for Brave (or any Chromium browser) with Warden's look: Geist, slate and cyan, rounded cards. The
+**toolbar popup** fills logins, cards and addresses, shows 2-step codes and handles passkeys. The **vault tab** has
+everything this app does with a vault: every item type and template, Markdown notes, Wi-Fi QR codes, share links,
+attachments, archive and trash, offline changes, the generator, Send, Watchtower, sign-in approvals, import and export,
+PIN and Windows Hello unlock, travel mode, breach alerts and automatic backups. Install it from the latest **Warden for
+Brave** release (Load unpacked at `brave://extensions`). Details, screenshots, what's different from Android and tests:
+[browser/README.md](browser/README.md).
 
-<img src="browser/screenshots/popup-dark.png" width="300" alt="Warden for Brave popup">
+<img src="browser/screenshots/vault-dark.png" width="640" alt="Warden for Brave's vault tab">
 
 ## Building
 
