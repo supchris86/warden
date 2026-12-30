@@ -1143,7 +1143,7 @@ if (globalThis.document?.addEventListener) document.addEventListener('click', cl
 function tabs(on) {
   const t = (name, label, go) => h('button', { type: 'button', className: `tab${on === label ? ' on' : ''}`, 'aria-current': on === label ? 'page' : null, onclick: go }, icon(name), h('span', {}, label));
   return h('nav', { className: 'tabs' }, t('vault', 'Vault', vaultView), t('gen', 'Generator', generatorView),
-    t('send', 'Send', () => { chrome.runtime.sendMessage({ wardenOpen: 'view=send' }).catch(() => {}); if (!mode) window.close(); }), t('gear', 'Settings', settingsView));
+    t('send', 'Send', () => sendView().catch((e) => status(e.message))), t('gear', 'Settings', settingsView));
 }
 /** A tabbed screen fills the popup: header and tabs stay put, the middle scrolls. */
 const renderTabbed = (...kids) => { render(...kids); app.className = 'tabbed'; fitTabbed(); };
@@ -1219,6 +1219,8 @@ function vaultView() {
       : `${n}${items.length > 50 ? ', first 50 shown' : ''}`,
     s && scoped ? quiet('search whole vault', 'Search all logins, not just this site\'s', () => ((wide = true), draw(), q.focus())) : '');
     const out = [];
+    if (!vault.length && !s) { list.replaceChildren(emptyState('vault', 'Your vault is empty', 'Save a login here, or let Warden offer to save one the next time you sign in to a site.', h('button', { type: 'button', className: 'quiet', onclick: () => editView(null) }, 'Add a login'))); return; }
+    if (s && !items.length) { list.replaceChildren(emptyState('search', 'No matching items', `No logins${scoped ? ` for ${host}` : ''} matching “${q.value.trim()}”.`, scoped ? quiet('search whole vault', 'Search all logins', () => ((wide = true), draw(), q.focus())) : '')); return; }
     if (s) out.push(section('Results', items.length, context, shown.map(card)));
     else if (host) {
       out.push(section('Autofill suggestions', items.length, context, shown.map(card)));
@@ -1311,6 +1313,9 @@ function vaultView() {
     const sub = h('p', { className: 'context' }, !o ? 'Couldn\'t open them; sync and try again'
       : items.length ? `${items.length} ${items.length === 1 ? t[1].toLowerCase() : t[0].toLowerCase()}${s ? ` matching “${q.value.trim()}”` : ''}${items.length > 50 ? ', first 50 shown' : ''}`
         : s ? `No ${t[0].toLowerCase()} matching “${q.value.trim()}”` : `No ${t[0].toLowerCase()} yet. Add them in the full vault.`);
+    if (o && !items.length) return list.replaceChildren(emptyState(want === 3 || want === 4 ? 'cards' : s ? 'search' : 'vault', s ? 'No matching items' : `No ${t[0].toLowerCase()} yet`,
+      s ? `No ${t[0].toLowerCase()} match “${q.value.trim()}”.` : `Add ${t[0].toLowerCase()} in the full vault and they show up here${want === 3 || want === 4 ? ', ready to fill forms' : ''}.`,
+      h('button', { type: 'button', className: 'quiet', onclick: () => { chrome.runtime.sendMessage({ wardenOpen: `view=type&type=${want}` }).catch(() => {}); if (!mode) window.close(); } }, 'Open the full vault')));
     list.replaceChildren(section(t[0], items.length, sub, shown.map((i) => otherCard(i, o.V, F))));
   }
 
@@ -1363,30 +1368,156 @@ function vaultView() {
   q.focus();
 }
 
-/** A quick password generator; the full one (memorable, PIN, usernames, history) is in the vault tab. */
+// --- empty-state pictures: Warden's own little illustrations for screens with nothing on them yet ------------------------------
+const ART = {
+  send: '<rect x="30" y="18" width="52" height="66" rx="8" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M70 18v14h12" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round"/><rect x="44" y="46" width="22" height="16" rx="3" fill="var(--primary)"/><path d="M49 46v-5a6 6 0 0 1 12 0v5" fill="none" stroke="var(--primary)" stroke-width="2.5"/><path d="M64 70 112 44 100 98 86 84 76 96 78 80z" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5" stroke-linejoin="round"/><path d="M78 80 112 44" stroke="var(--fg)" stroke-width="2.5"/>',
+  history: '<circle cx="60" cy="58" r="34" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M60 38v20l14 9" fill="none" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><path d="M26 58H18m8 0-6-7m6 7 6-7" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round" fill="none"/><rect x="78" y="76" width="36" height="20" rx="6" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M86 86h2m6 0h2m6 0h2" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/>',
+  search: '<rect x="18" y="22" width="70" height="60" rx="10" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M30 40h34M30 52h24M30 64h28" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><circle cx="84" cy="74" r="16" fill="var(--card)" stroke="var(--fg)" stroke-width="3"/><path d="m96 86 12 12" stroke="var(--fg)" stroke-width="4" stroke-linecap="round"/>',
+  vault: '<rect x="20" y="24" width="80" height="62" rx="12" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><circle cx="60" cy="55" r="14" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M60 41v-5M60 74v-5M46 55h-5M79 55h-5" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round"/><circle cx="60" cy="55" r="4" fill="var(--primary)"/><path d="M30 86v6M90 86v6" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><path d="m98 20 4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="var(--primary)"/>',
+  cards: '<rect x="18" y="34" width="68" height="44" rx="8" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><rect x="34" y="46" width="68" height="44" rx="8" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M34 58h68" stroke="var(--fg)" stroke-width="5"/><path d="M44 76h14" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/>',
+};
+/** A picture, a heading, a line and optionally a button: what a screen says while it has nothing to show. */
+function emptyState(name, heading, text, action) {
+  const pic = h('div', { className: 'art', 'aria-hidden': 'true' });
+  pic.innerHTML = `<svg viewBox="0 0 120 110" xmlns="http://www.w3.org/2000/svg">${ART[name] || ART.vault}</svg>`;
+  return h('div', { className: 'empty' }, pic, h('b', {}, heading), text && h('p', {}, text), action || '');
+}
+
+// --- Generator: the same options as the vault tab's and Warden for Android's (Password, Passphrase, PIN, Username) -----------
+async function genHistoryPopup(add) {
+  const a = unlocked()[0];
+  if (!a) return [];
+  const k = `${a.id}:genhist`, { [k]: enc } = await local.get(k);
+  let list = [];
+  try { list = enc ? JSON.parse(td.decode(await bw.decrypt(enc, keys[a.id]))) : []; } catch {}
+  if (add) { list = [{ v: add, at: Date.now() }, ...list.filter((x) => x.v !== add)].slice(0, 50); await local.set({ [k]: await bw.encrypt(JSON.stringify(list), keys[a.id]) }); }
+  return list;
+}
+const colorize = (v) => [...v].map((c) => (/\d/.test(c) ? h('span', { className: 'd' }, c) : /[^A-Za-z0-9]/.test(c) ? h('span', { className: 's' }, c) : c));
 async function generatorView() {
-  const T = await import('./tools.js').catch(() => null);
-  const o = { length: 20, upper: true, lower: true, digits: true, symbols: true, avoidAmbiguous: true, minDigits: 1, minSymbols: 1 };
-  const out = h('div', { className: 'genout' }), meter = h('div', { className: 'meter' }, h('i'));
-  const lenLabel = h('span', {});
+  const T = await import('./tools.js');
+  const { gen } = await local.get('gen');
+  const g = { mode: 'password', pw: { ...T.PASSWORD_DEFAULTS }, ph: { ...T.PHRASE_DEFAULTS }, pinLen: 6, user: 'word', uw: { capitalize: false, number: true }, email: '', domain: '', site: '', ...(gen || {}) };
+  g.pw = { ...T.PASSWORD_DEFAULTS, ...g.pw }; g.ph = { ...T.PHRASE_DEFAULTS, ...g.ph }; g.uw = { capitalize: false, number: true, ...g.uw };
+  const save = () => local.set({ gen: { mode: g.mode, pw: g.pw, ph: g.ph, pinLen: g.pinLen, user: g.user, uw: g.uw, email: g.email, domain: g.domain } }).catch(() => {});
+  const out = h('div', { className: 'genout' }), meter = h('div', { className: 'meter' }, h('i')), strength = h('small', { className: 'strength' });
+  const opts = h('div', { className: 'genopts' });
   let value = '';
-  const make = () => {
-    value = T ? T.password(o) : genPassword();
-    out.replaceChildren(...[...value].map((c) => (/\d/.test(c) ? h('span', { className: 'd' }, c) : /[^A-Za-z0-9]/.test(c) ? h('span', { className: 's' }, c) : c)));
-    lenLabel.textContent = `Length ${o.length}`;
-    if (T) meter.firstChild.style.width = `${Math.min(100, T.passwordBits(o) / 1.2)}%`;
+  const show = (v, bits) => { value = v; out.replaceChildren(...colorize(v)); meter.firstChild.style.width = `${Math.min(100, (bits || 0) / 1.2)}%`; meter.hidden = !bits; strength.textContent = bits ? `${T.strengthLabel(bits)} · about ${Math.round(bits)} bits` : ''; };
+  async function make() {
+    try {
+      if (g.mode === 'password') show(T.password(g.pw), T.passwordBits(g.pw));
+      else if (g.mode === 'phrase') show(await T.passphrase(g.ph), T.passphraseBits(g.ph));
+      else if (g.mode === 'pin') show(T.pin(g.pinLen), T.pinBits(g.pinLen));
+      else if (g.user === 'plus') show(g.email.includes('@') ? T.plusAddress(g.email, g.site) : 'Enter your email below');
+      else if (g.user === 'catchall') show(g.domain.trim() ? T.catchAll(g.domain) : 'Enter your domain below');
+      else if (g.user === 'alias') show('Tap ↻ to make an alias');
+      else show(await T.usernameWord(g.uw.capitalize, g.uw.number));
+    } catch (e) { show(e.message); }
+    save();
+  }
+  const makeAlias = async () => {
+    const a = unlocked()[0], k = `${a.id}:alias`, { [k]: enc } = await local.get(k);
+    let cfg = null;
+    try { cfg = enc ? JSON.parse(td.decode(await bw.decrypt(enc, keys[a.id]))) : null; } catch {}
+    if (!cfg?.apiKey) return status('Set up your alias service in the full vault first (Generator, Username, Email alias)');
+    out.textContent = 'Asking the alias service…';
+    try { show(await T.emailAlias(cfg, g.site)); } catch (e) { show(''); status(e.message); }
   };
-  const len = h('input', { type: 'range', min: 8, max: 64, value: o.length, oninput: () => { o.length = Number(len.value); make(); } });
-  const opt = (k, l) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: o[k], onchange: (e) => { o[k] = e.target.checked; make(); } }), l);
-  const copyBtn = h('button', { type: 'button', className: 'primary', onclick: () => copy(copyBtn, value).then(() => status('Password copied')).catch(() => status('Couldn\'t copy')) }, 'Copy');
-  make();
+  const num = (label, min, max, get, set, hint) => {
+    const i = h('input', { type: 'number', min, max, value: get(), 'aria-label': label, onchange: () => { const v = Math.min(max, Math.max(min, Math.round(Number(i.value) || min))); i.value = v; set(v); make(); } });
+    return h('label', { className: 'gfield' }, h('b', {}, label), i, hint ? h('small', {}, hint) : '');
+  };
+  const check = (obj, k, label) => h('label', { className: 'gcheck' }, h('input', { type: 'checkbox', className: 'box', checked: !!obj[k], onchange: (e) => { obj[k] = e.target.checked; make(); } }), h('span', {}, label));
+  const text = (label, get, set, placeholder, type = 'text') => h('label', { className: 'gfield' }, h('b', {}, label),
+    h('input', { type, value: get(), placeholder, oninput: (e) => { set(e.target.value); make(); } }));
+  function paintOpts() {
+    const groups = [];
+    if (g.mode === 'password') groups.push(
+      h('div', { className: 'panel' }, num('Length', 5, 128, () => g.pw.length, (v) => (g.pw.length = v), 'Between 5 and 128. Use 14 characters or more for a strong password.')),
+      h('div', { className: 'panel' }, h('b', { className: 'ghead' }, 'Include'),
+        h('div', { className: 'gchecks' }, check(g.pw, 'upper', 'A-Z'), check(g.pw, 'lower', 'a-z'), check(g.pw, 'digits', '0-9'), check(g.pw, 'symbols', '!@#$%^&*')),
+        h('div', { className: 'gtwo' }, num('Minimum numbers', 0, 9, () => g.pw.minDigits, (v) => (g.pw.minDigits = v)), num('Minimum special', 0, 9, () => g.pw.minSymbols, (v) => (g.pw.minSymbols = v))),
+        check(g.pw, 'avoidAmbiguous', 'Avoid ambiguous characters')));
+    if (g.mode === 'phrase') groups.push(h('div', { className: 'panel' },
+      num('Number of words', 3, 20, () => g.ph.words, (v) => (g.ph.words = v), 'Between 3 and 20. Words from the EFF large wordlist.'),
+      text('Word separator', () => g.ph.separator, (v) => (g.ph.separator = v.slice(0, 3))),
+      check(g.ph, 'capitalize', 'Capitalize'), check(g.ph, 'includeNumber', 'Include number')));
+    if (g.mode === 'pin') groups.push(h('div', { className: 'panel' }, num('Digits', 4, 12, () => g.pinLen, (v) => (g.pinLen = v), 'Never an obvious one like 1234, 9876 or 0000.')));
+    if (g.mode === 'user') {
+      const type = h('select', { 'aria-label': 'Type', onchange: () => { g.user = type.value; paintOpts(); make(); } },
+        ...[['word', 'Random word'], ['plus', 'Plus addressed email'], ['catchall', 'Catch-all email'], ['alias', 'Forwarded email alias']].map(([v, l]) => h('option', { value: v, selected: g.user === v }, l)));
+      const box = h('div', { className: 'panel' }, h('label', { className: 'gfield' }, h('b', {}, 'Type'), type));
+      if (g.user === 'word') box.append(check(g.uw, 'capitalize', 'Capitalize'), check(g.uw, 'number', 'Include number'));
+      if (g.user === 'plus') box.append(text('Email', () => g.email, (v) => (g.email = v.trim()), 'you@example.com', 'email'));
+      if (g.user === 'catchall') box.append(text('Domain name', () => g.domain, (v) => (g.domain = v.trim()), 'example.com'));
+      if (g.user === 'plus' || g.user === 'alias') box.append(text('Website (optional)', () => g.site, (v) => (g.site = v.trim()), host || 'example.com'));
+      if (g.user === 'alias') box.append(h('small', { className: 'muted' }, 'Uses the alias service set up in the full vault (SimpleLogin, addy.io, Firefox Relay, Fastmail, DuckDuckGo, Forward Email).'));
+      groups.push(box);
+    }
+    opts.replaceChildren(...groups);
+  }
+  const seg = h('div', { className: 'seg', role: 'tablist' });
+  const paintSeg = () => seg.replaceChildren(...[['password', 'Password'], ['phrase', 'Passphrase'], ['pin', 'PIN'], ['user', 'Username']].map(([v, l]) =>
+    h('button', { type: 'button', role: 'tab', className: g.mode === v ? 'on' : '', 'aria-selected': String(g.mode === v), onclick: () => { g.mode = v; paintSeg(); paintOpts(); make(); } }, l)));
+  const copyBtn = iconBtn('copy', 'Copy', 'copy', async () => {
+    if (!value || / below$|^Tap /.test(value)) return;
+    await genHistoryPopup(value).catch(() => {});
+    await navigator.clipboard.writeText(value).catch(() => {});
+    chrome.runtime.sendMessage({ wardenClip: true }).catch(() => {});
+    status(g.mode === 'user' ? 'Username copied' : 'Copied');
+  });
+  paintSeg(); paintOpts(); await make();
   renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Generator'))),
     h('main', { className: 'scroll' },
-      h('div', { className: 'panel' }, out, meter, h('div', { className: 'inline' }, copyBtn, h('button', { type: 'button', onclick: make }, icon('sync'), 'Another'))),
-      h('div', { className: 'panel' }, h('label', { className: 'slider' }, lenLabel, len), opt('upper', 'A–Z'), opt('lower', 'a–z'), opt('digits', '0–9'), opt('symbols', '!@#$%^&*')),
-      h('button', { type: 'button', className: 'link', onclick: () => { chrome.runtime.sendMessage({ wardenOpen: 'view=generator' }).catch(() => {}); window.close(); } }, 'Memorable passwords, PINs and usernames are in the full vault'),
+      seg,
+      h('div', { className: 'panel genpanel' }, h('div', { className: 'genrow' }, out,
+        h('div', { className: 'tools' }, iconBtn('sync', 'Make another', 'another', () => (g.mode === 'user' && g.user === 'alias' ? makeAlias() : make())), copyBtn)), meter, strength),
+      h('h3', { className: 'sgtitle' }, 'Options'), opts,
+      h('div', { className: 'sgroup' }, h('button', { type: 'button', className: 'setting', onclick: () => historyView() },
+        h('span', { className: 'sicon' }, icon('sync')), h('span', { className: 'stext' }, h('b', {}, 'Generator history')), h('span', { className: 'chev' }, '›'))),
       h('p', { id: 'status', className: 'err' })),
     tabs('Generator'));
+}
+
+async function historyView() {
+  const list = await genHistoryPopup().catch(() => []);
+  const rows = h('div', { className: 'sgroup' });
+  const paint = (items) => rows.replaceChildren(...items.map((x) => h('div', { className: 'setting' },
+    h('span', { className: 'stext' }, h('b', { className: 'mono' }, ...colorize(x.v)), h('small', {}, new Date(x.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))),
+    iconBtn('copy', 'Copy', 'copy', () => navigator.clipboard.writeText(x.v).then(() => { chrome.runtime.sendMessage({ wardenClip: true }).catch(() => {}); status('Copied'); })))));
+  const clear = h('button', { type: 'button', className: 'quiet', onclick: async () => {
+    const a = unlocked()[0];
+    if (a) await local.remove(`${a.id}:genhist`);
+    historyView();
+  } }, 'Clear history');
+  if (list.length) paint(list);
+  subPageOf('Generator')('Generator history', generatorView, ...(list.length ? [h('p', { className: 'context' }, 'What you copied from the generator, newest first, kept encrypted on this computer.'), rows, h('div', { className: 'inline' }, clear)]
+    : [emptyState('history', 'Nothing in your history yet', 'Passwords and usernames you copy from the generator show up here, so you can find one again.')]));
+}
+
+// --- Send: the open vaults' Sends, newest first; making one happens in the vault tab -------------------------------------------
+async function sendView() {
+  const create = () => { chrome.runtime.sendMessage({ wardenOpen: 'view=send' }).catch(() => {}); if (!mode) window.close(); };
+  const list = h('div', { className: 'list' }, h('p', { className: 'context' }, 'Opening…'));
+  renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Send'),
+    h('div', { className: 'tools' }, h('button', { type: 'button', className: 'primary add', onclick: create }, icon('plus'), 'Create')))),
+    h('main', { className: 'scroll' }, list, h('p', { id: 'status', className: 'err' })), tabs('Send'));
+  const V = await import('./vault.js');
+  const sends = [];
+  for (const a of unlocked()) {
+    const saved = await V.savedSync(a).catch(() => null);
+    if (saved?.sends?.length) sends.push(...(await V.openSync({ ...saved, ciphers: [] }, keys[a.id], a.id)).sends.map((x) => ({ ...x, acct: a })));
+  }
+  sends.sort((x, y) => String(y.raw?.revisionDate || '').localeCompare(String(x.raw?.revisionDate || '')));
+  if (!sends.length) return list.replaceChildren(emptyState('send', 'Send sensitive information safely', 'Share text or a file with anyone, on any device. It stays end-to-end encrypted, and the link stops working when it expires.',
+    h('button', { type: 'button', className: 'quiet', onclick: create }, 'Create Send')));
+  const day = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+  list.replaceChildren(h('section', { className: 'sect' }, h('h2', {}, h('span', {}, 'All Sends'), h('span', { className: 'count' }, String(sends.length))),
+    ...sends.map((x) => h('div', { className: 'row card' },
+      h('span', { className: 'site tile', style: '--c:#9334e6' }, icon(x.type === 1 ? 'note' : 'send')),
+      h('div', { className: 'info' }, h('b', { title: x.name }, x.name), h('small', {}, [x.type === 1 ? 'File' : 'Text', x.deletionDate && `deleted ${day(x.deletionDate)}`, x.disabled && 'turned off'].filter(Boolean).join(' · '))),
+      h('div', { className: 'actions' }, iconBtn('copy', 'Copy link', 'copy link', () => navigator.clipboard.writeText(V.sendLink(x.acct, x)).then(() => status('Link copied')).catch(() => status('Couldn\'t copy'))))))));
 }
 
 /** Settings in the popup: your vaults, Never lock, theme, lock, cards and addresses, and the full vault's settings. */
@@ -1612,9 +1743,10 @@ async function saveSettings(patch) {
   chrome.runtime.sendMessage({ wardenSettings: true }).catch(() => {});
 }
 /** A sub-page of Settings: back arrow and title on top, the bottom tabs stay. */
-const subPage = (name, back, ...body) => renderTabbed(
+const subPageOf = (tab) => (name, back, ...body) => renderTabbed(
   h('header', { className: 'head' }, h('div', { className: 'titlebar sub' }, iconBtn('back', 'Back', 'back', back), h('h1', {}, name))),
-  h('main', { className: 'scroll' }, ...body, h('p', { id: 'status', className: 'err' })), tabs('Settings'));
+  h('main', { className: 'scroll' }, ...body, h('p', { id: 'status', className: 'err' })), tabs(tab));
+const subPage = subPageOf('Settings');
 const sgTitle = (text) => h('h3', { className: 'sgtitle' }, text);
 /** A switch row; sub rows are indented under the one before. Returns the row, with .input. */
 function toggle(label, sub, on, change, extra = {}) {

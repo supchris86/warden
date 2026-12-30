@@ -34,8 +34,9 @@ async function genHistory(add) {
 }
 async function generator() {
   const { gen } = await local.get('gen');
-  const st = { mode: 'password', pw: { ...T.PASSWORD_DEFAULTS }, ph: { ...T.PHRASE_DEFAULTS }, pinLen: 6, user: 'word', email: '', domain: '', site: '', ...(gen || {}) };
-  const save = () => local.set({ gen: { mode: st.mode, pw: st.pw, ph: st.ph, pinLen: st.pinLen, user: st.user, email: st.email, domain: st.domain } });
+  const st = { mode: 'password', pw: { ...T.PASSWORD_DEFAULTS }, ph: { ...T.PHRASE_DEFAULTS }, pinLen: 6, user: 'word', uw: { capitalize: false, number: true }, email: '', domain: '', site: '', ...(gen || {}) };
+  st.pw = { ...T.PASSWORD_DEFAULTS, ...st.pw }; st.ph = { ...T.PHRASE_DEFAULTS, ...st.ph }; st.uw = { capitalize: false, number: true, ...st.uw };
+  const save = () => local.set({ gen: { mode: st.mode, pw: st.pw, ph: st.ph, pinLen: st.pinLen, user: st.user, uw: st.uw, email: st.email, domain: st.domain } });
   const out = h('div', { className: 'gen-out' }), meter = h('div', { className: 'bar' }, h('i')), strength = h('div', { className: 'lbl', style: 'padding:0 18px 12px' });
   const opts = h('div', { style: 'padding:6px 18px 16px;display:grid;gap:12px' });
   const err = h('p', { className: 'err', style: 'padding:0 18px' });
@@ -49,7 +50,7 @@ async function generator() {
       else if (st.mode === 'phrase') show(await T.passphrase(st.ph), T.passphraseBits(st.ph));
       else if (st.mode === 'pin') show(T.pin(st.pinLen), T.pinBits(st.pinLen));
       else {
-        if (st.user === 'word') show(await T.usernameWord(false, true));
+        if (st.user === 'word') show(await T.usernameWord(st.uw.capitalize, st.uw.number));
         else if (st.user === 'plus') { if (!st.email.includes('@')) throw new Error('Enter your email address'); show(T.plusAddress(st.email, st.site)); }
         else if (st.user === 'catchall') { if (!st.domain.trim()) throw new Error('Enter your domain'); show(T.catchAll(st.domain)); }
         else if (st.user === 'alias') { out.textContent = 'Asking the alias service…'; show(await T.emailAlias(await aliasSettings(), st.site)); }
@@ -57,34 +58,37 @@ async function generator() {
     } catch (e) { err.textContent = e.message; }
     save();
   }
-  const range = (label, min, max, get, set) => { const l = h('span', {}, `${label} ${get()}`); const r = h('input', { type: 'range', min, max, value: get(), oninput: (e) => { set(Number(e.target.value)); l.textContent = `${label} ${get()}`; make(); } }); return h('label', { className: 'f' }, l, r); };
+  const num = (label, min, max, get, set, hint) => { const i = h('input', { type: 'number', min, max, value: get(), onchange: (e) => { const v = Math.min(max, Math.max(min, Math.round(Number(e.target.value) || min))); e.target.value = v; set(v); make(); } }); return h('label', { className: 'f' }, label, i, hint ? h('small', { className: 'muted' }, hint) : ''); };
   const tog = (obj, k, l) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: obj[k], onchange: (e) => { obj[k] = e.target.checked; make(); } }), l);
   function paintOpts() {
     opts.replaceChildren();
-    if (st.mode === 'password') opts.append(range('Length', 5, 128, () => st.pw.length, (v) => (st.pw.length = v)),
-      h('div', { className: 'grid2' }, tog(st.pw, 'upper', 'A–Z'), tog(st.pw, 'lower', 'a–z'), tog(st.pw, 'digits', '0–9'), tog(st.pw, 'symbols', '!@#$%^&*'), tog(st.pw, 'avoidAmbiguous', 'Avoid look-alikes (Il1O0)')),
-      h('div', { className: 'grid2' }, range('At least digits', 0, 9, () => st.pw.minDigits, (v) => (st.pw.minDigits = v)), range('At least symbols', 0, 9, () => st.pw.minSymbols, (v) => (st.pw.minSymbols = v))));
-    if (st.mode === 'phrase') opts.append(range('Words', 3, 20, () => st.ph.words, (v) => (st.ph.words = v)),
-      h('label', { className: 'f' }, 'Separator', h('input', { value: st.ph.separator, maxLength: 3, oninput: (e) => { st.ph.separator = e.target.value; make(); } })),
-      h('div', { className: 'grid2' }, tog(st.ph, 'capitalize', 'Capitalize'), tog(st.ph, 'includeNumber', 'Include a number')),
-      h('p', { className: 'muted', style: 'margin:0;font-size:13px' }, 'Words from the EFF large wordlist (7,776 words).'));
-    if (st.mode === 'pin') opts.append(range('Digits', 4, 12, () => st.pinLen, (v) => (st.pinLen = v)), h('p', { className: 'muted', style: 'margin:0;font-size:13px' }, 'Never an obvious one like 1234, 9876 or 0000.'));
+    // The same options, labels and order as the popup's generator and Warden for Android's.
+    if (st.mode === 'password') opts.append(num('Length', 5, 128, () => st.pw.length, (v) => (st.pw.length = v), 'Between 5 and 128. Use 14 characters or more for a strong password.'),
+      h('div', { className: 'f' }, 'Include', h('div', { className: 'genchecks' }, tog(st.pw, 'upper', 'A-Z'), tog(st.pw, 'lower', 'a-z'), tog(st.pw, 'digits', '0-9'), tog(st.pw, 'symbols', '!@#$%^&*'))),
+      h('div', { className: 'grid2' }, num('Minimum numbers', 0, 9, () => st.pw.minDigits, (v) => (st.pw.minDigits = v)), num('Minimum special', 0, 9, () => st.pw.minSymbols, (v) => (st.pw.minSymbols = v))),
+      tog(st.pw, 'avoidAmbiguous', 'Avoid ambiguous characters'));
+    if (st.mode === 'phrase') opts.append(num('Number of words', 3, 20, () => st.ph.words, (v) => (st.ph.words = v), 'Between 3 and 20. Words from the EFF large wordlist (7,776 words).'),
+      h('label', { className: 'f' }, 'Word separator', h('input', { value: st.ph.separator, maxLength: 3, oninput: (e) => { st.ph.separator = e.target.value; make(); } })),
+      tog(st.ph, 'capitalize', 'Capitalize'), tog(st.ph, 'includeNumber', 'Include number'));
+    if (st.mode === 'pin') opts.append(num('Digits', 4, 12, () => st.pinLen, (v) => (st.pinLen = v), 'Never an obvious one like 1234, 9876 or 0000.'));
     if (st.mode === 'user') {
-      opts.append(chips([['word', 'Random word'], ['plus', 'Plus address'], ['catchall', 'Catch-all'], ['alias', 'Email alias']], () => st.user, (v) => { st.user = v; paintOpts(); make(); }));
+      opts.append(h('label', { className: 'f' }, 'Type', h('select', { onchange: (e) => { st.user = e.target.value; paintOpts(); make(); } },
+        ...[['word', 'Random word'], ['plus', 'Plus addressed email'], ['catchall', 'Catch-all email'], ['alias', 'Forwarded email alias']].map(([v, l]) => h('option', { value: v, selected: st.user === v }, l)))));
+      if (st.user === 'word') opts.append(tog(st.uw, 'capitalize', 'Capitalize'), tog(st.uw, 'number', 'Include number'));
       if (st.user === 'plus') opts.append(h('label', { className: 'f' }, 'Your email', h('input', { type: 'email', value: st.email, placeholder: 'you@example.com', oninput: (e) => { st.email = e.target.value; } })));
       if (st.user === 'catchall') opts.append(h('label', { className: 'f' }, 'Your domain', h('input', { value: st.domain, placeholder: 'example.com', oninput: (e) => { st.domain = e.target.value; } })));
       if (st.user === 'plus' || st.user === 'alias') opts.append(h('label', { className: 'f' }, 'For website (optional)', h('input', { value: st.site, placeholder: 'example.com', oninput: (e) => { st.site = e.target.value; } })));
       if (st.user === 'alias') opts.append(h('button', { className: 'text', style: 'justify-self:start', onclick: aliasSetup }, icon('settings'), 'Alias service settings'));
     }
   }
-  const modeChips = chips([['password', 'Password'], ['phrase', 'Memorable'], ['pin', 'PIN'], ['user', 'Username']], () => st.mode, (v) => { st.mode = v; paintOpts(); make(); });
+  const modeChips = chips([['password', 'Password'], ['phrase', 'Passphrase'], ['pin', 'PIN'], ['user', 'Username']], () => st.mode, (v) => { st.mode = v; paintOpts(); make(); });
   const paintHist = async () => {
     const list = await genHistory();
     hist.replaceChildren(card(`History · ${list.length}`, list.length ? list.slice(0, 20).map((x) => row(h('span', { className: 'mono' }, colored(x.v)), fmtDate(x.at), iconButton('copy', 'Copy', () => copy(x.v, 'Copied'))))
       : h('p', { className: 'muted', style: 'padding:6px 18px' }, 'What you copy from here is kept, encrypted, for next time.')));
   };
   paintOpts(); await make(); paintHist();
-  return pane(head('Generator', 'Passwords, memorable passwords, PINs and usernames'), h('div', { style: 'margin-bottom:14px' }, modeChips),
+  return pane(head('Generator', 'Passwords, passphrases, PINs and usernames'), h('div', { style: 'margin-bottom:14px' }, modeChips),
     card(null, out, meter, strength, h('div', { className: 'toolbar', style: 'padding:0 18px 14px;margin:0' },
       h('button', { className: 'primary', onclick: async () => { if (!value) return; await copy(value, 'Copied', st.mode !== 'user'); await genHistory(value); paintHist(); } }, icon('copy'), 'Copy'),
       h('button', { onclick: make }, icon('sync'), 'Make another')), err), card('Options', opts), hist);

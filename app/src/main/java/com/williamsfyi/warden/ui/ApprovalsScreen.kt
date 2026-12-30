@@ -121,7 +121,7 @@ fun ApprovalsScreen(warden: Warden, onBack: () -> Unit) {
             when {
                 requests == null && error == null -> Text("Checking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 error != null && requests == null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-                requests.isNullOrEmpty() -> Text("No sign-ins waiting. Requests last 15 minutes.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                requests.isNullOrEmpty() -> EmptyState(EmptyArt.APPROVALS, "No sign-ins waiting", "When you choose Log in with device on a computer, the request shows up here (and on your watch) for 15 minutes.")
                 else -> requests!!.forEach { r -> RequestCard(r, warden.fingerprintOf(r, words), busy == r.id, warden.isUnlocked || locked, ::answer) }
             }
         }

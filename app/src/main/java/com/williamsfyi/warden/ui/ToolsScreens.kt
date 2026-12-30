@@ -98,7 +98,7 @@ fun SendsScreen(warden: Warden, vault: Vault, onBack: () -> Unit) {
                 Text("Share a note or a file with anyone, even without Bitwarden or Warden. It's encrypted on this phone; the key is in the link, so the server can't read it.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             }
-            if (vault.sends.isEmpty()) item { Text("No Sends yet.", modifier = Modifier.padding(16.dp)) }
+            if (vault.sends.isEmpty()) item { EmptyState(EmptyArt.SEND, "Send sensitive information safely", "Share text or a file with anyone, on any device. It stays end-to-end encrypted, and the link stops working when it expires.") }
             items(vault.sends, key = { it.id }) { send ->
                 val link = send.keyMaterial?.let { warden.sendLink(send.accessId, it) }
                 ListItem(
@@ -318,7 +318,7 @@ fun FoldersScreen(warden: Warden, vault: Vault, onBack: () -> Unit) {
         ExtendedFloatingActionButton(onClick = { editing = null to "" }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New folder") })
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(bottom = 96.dp)) {
-            if (vault.folders.isEmpty()) item { Text("No folders yet.", modifier = Modifier.padding(16.dp)) }
+            if (vault.folders.isEmpty()) item { EmptyState(EmptyArt.FOLDER, "No folders yet", "Folders keep your items in groups, like Work or Family. Make one with New folder.") }
             items(vault.folders, key = { it.id }) { f ->
                 val count = vault.items.count { it.folderId == f.id && !it.deleted }
                 ListItem(leadingContent = { Icon(Icons.Rounded.Folder, null) }, headlineContent = { Text(f.name) },

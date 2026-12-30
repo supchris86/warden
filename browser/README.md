@@ -50,6 +50,19 @@ and **All items**, one card per login with its website's icon, **Fill**, open, c
 Fill & save, note). Tabs along the bottom: **Vault**, **Generator** (a quick password generator), **Send** (opens Send in the
 vault tab) and **Settings** (your vaults, Never lock, appearance, lock, Cards & addresses, the full vault's settings).
 
+**Generator** has the same options, labels and order as the vault tab's and Warden for Android's: Password (length 5
+to 128, A-Z, a-z, 0-9 and symbols, minimum numbers and special characters, avoid ambiguous characters), Passphrase
+(number of words, separator, capitalize, include number), PIN and Username (random word, plus addressed email,
+catch-all email, forwarded email alias), with ↻ and copy next to the result and **Generator history**. The two share
+their settings. **Send** lists your Sends with Copy link, and Create opens the vault tab. Screens with nothing on them
+yet (no Sends, no history, no matching items, an empty vault) show a small picture and what to do.
+
+<p>
+  <img src="screenshots/popup-generator.png" width="260" alt="The popup's generator">
+  <img src="screenshots/popup-send.png" width="260" alt="The Send tab with nothing sent yet">
+  <img src="screenshots/popup-history.png" width="260" alt="Generator history, empty">
+</p>
+
 **Settings** has the same pages as Bitwarden's, in Warden's look:
 
 - **Account security**: unlock with Windows Hello (and whether to ask for it straight away) or a PIN; the session timeout
@@ -268,6 +281,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.8.0 | Generator laid out like Bitwarden's and the same everywhere (popup, vault tab, Android): Password, Passphrase, PIN, Username; minimum numbers and special characters; Generator history. The Send tab lists your Sends. Pictures on empty screens |
 | 0.7.0 | Warden takes over Brave's **Offer to save passwords and passkeys** (offered once in the vault, and in Settings > Autofill), says when another extension like Bitwarden has it, and keeps it after a restart |
 | 0.6.2 | Fix: after logging in, the popup stayed as small as the login screen had made it |
 | 0.6.1 | The server address is kept as you type it (Enter goes on to the email), so closing the popup doesn't lose it |

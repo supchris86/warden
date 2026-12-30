@@ -210,3 +210,4 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4
   .card { background: #fff; border: 1px solid #ccc; }
 }
 @media (max-width: 900px) { .shell { grid-template-columns: 72px minmax(280px, 1fr) 1.3fr; } .rail .lbl, .rail .sect, .rail .n, .brand span { display: none; } }
+.genchecks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 4px; }

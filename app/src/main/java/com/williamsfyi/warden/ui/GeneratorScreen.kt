@@ -20,6 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.withStyle
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -105,10 +110,12 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
         }
     }
     var showHistory by remember { mutableStateOf(false) }
+    var minDigits by rememberSaveable { mutableIntStateOf(prefs.getInt("minDigits", 1)) }
+    var minSymbols by rememberSaveable { mutableIntStateOf(prefs.getInt("minSymbols", 1)) }
     fun remember(v: String) { if (mode != 2) { warden.addToHistory(v); history = warden.generatorHistory() } }
 
-    LaunchedEffect(mode, length, upper, lower, digits, symbols, avoid, words, separator, capitalize, number, bump, userKind, email, domain, aliasValue, pinLength) {
-        prefs.edit().putInt("pinLength", pinLength).apply()
+    LaunchedEffect(mode, length, upper, lower, digits, symbols, avoid, words, separator, capitalize, number, bump, userKind, email, domain, aliasValue, pinLength, minDigits, minSymbols) {
+        prefs.edit().putInt("pinLength", pinLength).putInt("minDigits", minDigits).putInt("minSymbols", minSymbols).apply()
         prefs.edit().putInt("userKind", userKind).putString("email", email).putString("domain", domain).apply()
         prefs.edit().putInt("mode", mode).putInt("length", length).putBoolean("upper", upper).putBoolean("lower", lower)
             .putBoolean("digits", digits).putBoolean("symbols", symbols).putBoolean("avoid", avoid).putInt("words", words)
@@ -116,13 +123,13 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
         if (mode == 3) {
             value = Generator.pin(pinLength); bits = Generator.bitsOfPin(pinLength)
         } else if (mode == 0) {
-            val o = Generator.PasswordOptions(length, upper, lower, digits, symbols, avoid)
+            val o = Generator.PasswordOptions(length, upper, lower, digits, symbols, avoid, minDigits, minSymbols)
             value = Generator.password(o); bits = Generator.bits(o)
         } else if (mode == 2) {
             val list = Words.get(context)
             value = when (userKind) {
-                3 -> aliasValue ?: "Tap Create alias"
-                1 -> com.williamsfyi.warden.vault.Usernames.plus(email)
+                3 -> aliasValue ?: "Tap ↻ to make an alias"
+                1 -> if (email.contains('@')) com.williamsfyi.warden.vault.Usernames.plus(email) else "Enter your email below"
                 2 -> if (domain.isBlank()) "Enter your domain below" else com.williamsfyi.warden.vault.Usernames.catchAll(domain)
                 else -> com.williamsfyi.warden.vault.Usernames.word(list, capitalize, number)
             }
@@ -134,88 +141,166 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
         }
     }
 
+    if (showHistory) { HistoryScreen(history, warden, onClear = { warden.clearHistory(); history = emptyList() }, onBack = { showHistory = false }); return }
+
+    // The same options, labels and order as Warden for Brave's generator: Password, Passphrase, PIN, Username.
     Scaffold(topBar = {
         TopAppBar(title = { Text("Generator") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } })
     }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp)) {
-                    Text(value, fontFamily = FontFamily.Monospace, fontSize = 20.sp, lineHeight = 28.sp)
-                    Spacer(Modifier.padding(4.dp))
-                    val label = when { bits >= 100 -> "Very strong"; bits >= 75 -> "Strong"; bits >= 50 -> "Fair"; else -> "Weak" }
-                    if (mode != 2) Text("$label, about ${bits.toInt()} bits", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (mode == 2 && userKind == 3) Button(onClick = { makeAlias() }, enabled = !aliasBusy) {
-                    if (aliasBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Refresh, null)
-                    Spacer(Modifier.width(8.dp)); Text(if (aliasValue == null) "Create alias" else "Another")
-                }
-                else OutlinedButton(onClick = { bump++ }) { Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(8.dp)); Text("New") }
-                OutlinedButton(enabled = !(mode == 2 && userKind == 3 && aliasValue == null), onClick = {
-                    SecretClipboard.copy(context, if (mode == 2) "Username" else "Password", value, mode != 2, warden.clearClipboardSeconds)
-                    remember(value)
-                    android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
-                }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(8.dp)); Text("Copy") }
-                if (onUse != null && mode != 2) Button(onClick = { remember(value); onUse(value) }) { Text("Use") }
-            }
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(mode == 0, { mode = 0 }, SegmentedButtonDefaults.itemShape(0, 4)) { Text("Password") }
-                SegmentedButton(mode == 1, { mode = 1 }, SegmentedButtonDefaults.itemShape(1, 4)) { Text("Memorable", maxLines = 1) }
-                SegmentedButton(mode == 3, { mode = 3 }, SegmentedButtonDefaults.itemShape(2, 4)) { Text("PIN") }
-                SegmentedButton(mode == 2, { mode = 2 }, SegmentedButtonDefaults.itemShape(3, 4)) { Text("Username", maxLines = 1) }
+                listOf(0 to "Password", 1 to "Passphrase", 3 to "PIN", 2 to "Username").forEachIndexed { i, (m, label) ->
+                    SegmentedButton(mode == m, { mode = m }, SegmentedButtonDefaults.itemShape(i, 4)) { Text(label, maxLines = 1, fontSize = 13.sp) }
+                }
             }
-            if (mode == 3) {
-                Text("Digits: $pinLength", style = MaterialTheme.typography.titleSmall)
-                Slider(value = pinLength.toFloat(), onValueChange = { pinLength = it.toInt() }, valueRange = 4f..12f, steps = 7)
-                Text("For phones, cards, alarms and door codes. Ones anyone would try first, like 1234 or 0000, are never made.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (mode == 0) {
-                Text("Length: $length", style = MaterialTheme.typography.titleSmall)
-                Slider(value = length.toFloat(), onValueChange = { length = it.toInt() }, valueRange = 8f..64f)
-                Toggle("A-Z", upper) { upper = it }
-                Toggle("a-z", lower) { lower = it }
-                Toggle("0-9", digits) { digits = it }
-                Toggle("!@#$%^&*", symbols) { symbols = it }
-                Toggle("Avoid look-alikes (I, l, 1, O, 0)", avoid) { avoid = it }
-            } else if (mode == 2) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(userKind == 0, { userKind = 0 }, SegmentedButtonDefaults.itemShape(0, 4)) { Text("Word") }
-                    SegmentedButton(userKind == 1, { userKind = 1 }, SegmentedButtonDefaults.itemShape(1, 4)) { Text("Plus") }
-                    SegmentedButton(userKind == 2, { userKind = 2 }, SegmentedButtonDefaults.itemShape(2, 4)) { Text("Catch-all") }
-                    SegmentedButton(userKind == 3, { userKind = 3 }, SegmentedButtonDefaults.itemShape(3, 4)) { Text("Alias") }
-                }
-                when (userKind) {
-                    3 -> AliasSettings(alias, website, aliasError, onChange = { alias = it; warden.aliasSettings = it }, onWebsite = { website = it })
-                    0 -> { Toggle("Capitalize", capitalize) { capitalize = it }; Toggle("Include a number", number) { number = it } }
-                    1 -> {
-                        OutlinedTextField(email, { email = it.trim() }, label = { Text("Your email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Text("Makes you+something@example.com. Most email services deliver it to you, and you can tell who shared your address.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    else -> {
-                        OutlinedTextField(domain, { domain = it.trim() }, label = { Text("Your domain") }, placeholder = { Text("example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Text("For a domain that delivers every address to you (a catch-all).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            } else {
-                Text("Words: $words", style = MaterialTheme.typography.titleSmall)
-                Slider(value = words.toFloat(), onValueChange = { words = it.toInt() }, valueRange = 3f..10f)
-                OutlinedTextField(separator, { separator = it.take(3) }, label = { Text("Separator") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Toggle("Capitalize", capitalize) { capitalize = it }
-                Toggle("Include a number", number) { number = it }
-                Text("Real words you can say and remember, from the EFF's large wordlist (CC BY 3.0). Four or more make a strong password.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (history.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("History (${history.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide" else "Show") }
-                    if (showHistory) androidx.compose.material3.TextButton(onClick = { warden.clearHistory(); history = emptyList() }) { Text("Clear") }
-                }
-                if (showHistory) history.forEach { (v, t) ->
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(colored(value), fontFamily = FontFamily.Monospace, fontSize = 19.sp, lineHeight = 27.sp, modifier = Modifier.weight(1f))
+                        IconButton(enabled = !aliasBusy, onClick = { if (mode == 2 && userKind == 3) makeAlias() else bump++ }) {
+                            if (aliasBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Refresh, "Make another")
+                        }
+                        IconButton(enabled = !(mode == 2 && (value.endsWith(" below") || value.startsWith("Tap "))), onClick = {
+                            SecretClipboard.copy(context, if (mode == 2) "Username" else "Password", value, mode != 2, warden.clearClipboardSeconds)
+                            remember(value)
+                            android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Icon(Icons.Rounded.ContentCopy, "Copy") }
+                    }
+                    if (mode != 2) {
+                        Spacer(Modifier.padding(4.dp))
+                        androidx.compose.material3.LinearProgressIndicator(progress = { (bits / 120.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(end = 12.dp))
+                        val label = when { bits >= 100 -> "Very strong"; bits >= 75 -> "Strong"; bits >= 50 -> "Fair"; else -> "Weak" }
+                        Text("$label · about ${bits.toInt()} bits", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    aliasError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            if (onUse != null && mode != 2) Button(onClick = { remember(value); onUse(value) }, modifier = Modifier.fillMaxWidth()) { Text("Use this password") }
+            Text("Options", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            when (mode) {
+                0 -> {
+                    OptionCard { NumberField("Length", length, 5, 128, "Between 5 and 128. Use 14 characters or more for a strong password.") { length = it } }
+                    OptionCard {
+                        Text("Include", style = MaterialTheme.typography.titleSmall)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Check("A-Z", upper) { upper = it }; Check("a-z", lower) { lower = it }
+                            Check("0-9", digits) { digits = it }; Check("!@#$%^&*", symbols) { symbols = it }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.weight(1f)) { NumberField("Minimum numbers", minDigits, 0, 9) { minDigits = it } }
+                            Box(Modifier.weight(1f)) { NumberField("Minimum special", minSymbols, 0, 9) { minSymbols = it } }
+                        }
+                        Check("Avoid ambiguous characters", avoid) { avoid = it }
+                    }
+                }
+                1 -> OptionCard {
+                    NumberField("Number of words", words, 3, 20, "Between 3 and 20. Real words from the EFF's large wordlist (CC BY 3.0).") { words = it }
+                    OutlinedTextField(separator, { separator = it.take(3) }, label = { Text("Word separator") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Check("Capitalize", capitalize) { capitalize = it }
+                    Check("Include number", number) { number = it }
+                }
+                3 -> OptionCard { NumberField("Digits", pinLength, 4, 12, "Never an obvious one like 1234, 9876 or 0000.") { pinLength = it } }
+                else -> OptionCard {
+                    UsernameType(userKind) { userKind = it }
+                    when (userKind) {
+                        3 -> AliasSettings(alias, website, null, onChange = { alias = it; warden.aliasSettings = it }, onWebsite = { website = it })
+                        0 -> { Check("Capitalize", capitalize) { capitalize = it }; Check("Include number", number) { number = it } }
+                        1 -> OutlinedTextField(email, { email = it.trim() }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            supportingText = { Text("Makes you+something@example.com, so you can tell who shared your address.") })
+                        else -> OutlinedTextField(domain, { domain = it.trim() }, label = { Text("Domain name") }, placeholder = { Text("example.com") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth(), supportingText = { Text("For a domain that delivers every address to you (a catch-all).") })
+                    }
+                }
+            }
+            Surface(onClick = { showHistory = true }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Refresh, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Generator history", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    if (history.isNotEmpty()) Text("${history.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Digits in Warden's cyan and symbols in amber, as on the Brave extension. */
+@Composable
+private fun colored(v: String): androidx.compose.ui.text.AnnotatedString {
+    val digit = MaterialTheme.colorScheme.primary
+    val symbol = androidx.compose.ui.graphics.Color(0xFFF9AB00)
+    return androidx.compose.ui.text.buildAnnotatedString {
+        v.forEach { c ->
+            when {
+                c.isDigit() -> withStyle(androidx.compose.ui.text.SpanStyle(color = digit)) { append(c) }
+                !c.isLetterOrDigit() && c != ' ' -> withStyle(androidx.compose.ui.text.SpanStyle(color = symbol)) { append(c) }
+                else -> append(c)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+/** A number box that keeps what you type and only takes it once it's in [min]..[max]. */
+@Composable
+private fun NumberField(label: String, value: Int, min: Int, max: Int, hint: String? = null, onChange: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    OutlinedTextField(text, { t -> text = t.filter { it.isDigit() }.take(3); text.toIntOrNull()?.takeIf { it in min..max }?.let(onChange) },
+        label = { Text(label) }, singleLine = true, isError = text.toIntOrNull()?.let { it !in min..max } ?: true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+        supportingText = hint?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
+        androidx.compose.material3.Checkbox(checked, onChange)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun UsernameType(kind: Int, onChange: (Int) -> Unit) {
+    val kinds = listOf(0 to "Random word", 1 to "Plus addressed email", 2 to "Catch-all email", 3 to "Forwarded email alias")
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedTextField(kinds.first { it.first == kind }.second, {}, readOnly = true, label = { Text("Type") },
+            trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null) }, modifier = Modifier.fillMaxWidth())
+        // the field itself doesn't take taps while read-only: a clear layer over it opens the menu
+        Box(Modifier.matchParentSize().clickable { open = true })
+        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            kinds.forEach { (k, l) -> androidx.compose.material3.DropdownMenuItem(text = { Text(l) }, onClick = { onChange(k); open = false }) }
+        }
+    }
+}
+
+/** Generator history, with a picture while there's nothing in it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistoryScreen(history: List<Pair<String, Long>>, warden: Warden, onClear: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Generator history") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+            actions = { if (history.isNotEmpty()) androidx.compose.material3.TextButton(onClick = onClear) { Text("Clear") } })
+    }) { pad ->
+        if (history.isEmpty()) {
+            EmptyState(EmptyArt.HISTORY, "Nothing in your history yet", "Passwords and usernames you copy from the generator show up here, so you can find one again.", Modifier.padding(pad))
+            return@Scaffold
+        }
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            history.forEach { (v, t) ->
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(v, fontFamily = FontFamily.Monospace)
+                            Text(colored(v), fontFamily = FontFamily.Monospace)
                             Text(android.text.format.DateUtils.getRelativeTimeSpanString(t).toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = { SecretClipboard.copy(context, "Password", v, true, warden.clearClipboardSeconds) }) { Icon(Icons.Rounded.ContentCopy, "Copy") }
@@ -252,12 +337,4 @@ private fun AliasSettings(s: com.williamsfyi.warden.vault.EmailAliases.Settings,
     Text("Each tap makes a real address at ${s.service.label} that forwards to you. Your key goes only to ${s.service.label}, and is kept sealed on this phone.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-}
-
-@Composable
-private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked, onChange)
-    }
 }

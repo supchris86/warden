@@ -3716,7 +3716,7 @@ test('vault tab: generator, Send, Watchtower, import, export and settings', asyn
   await until('a password', () => p.eval(() => document.querySelector('.gen-out')?.textContent.length === 20));
   await button(p, 'PIN');
   await until('a PIN', () => p.eval(() => /^\d{6}$/.test(document.querySelector('.gen-out').textContent)));
-  await button(p, 'Memorable');
+  await button(p, 'Passphrase');
   await until('words', () => p.eval(() => document.querySelector('.gen-out').textContent.split('-').length === 5));
   await navTo(p, 'Send');
   await button(p, 'New text Send');
@@ -3739,6 +3739,42 @@ test('vault tab: generator, Send, Watchtower, import, export and settings', asyn
   await navTo(p, 'Settings');
   await shows(p, 'Travel mode');
   await shows(p, 'Fingerprint phrase');
+  await p.close();
+});
+
+test('popup: the generator\'s options, its history, the Send tab and the pictures on empty screens', async () => {
+  const p = await popupTab();
+  await sync(p);
+  await button(p, 'Generator');
+  await until('the generator', () => has(p, '.seg'));
+  await button(p, 'Password'); // the vault tab left it on another kind: the two share their settings
+  await until('a password', () => p.eval(() => document.querySelector('.genout')?.textContent.length === 20));
+  await p.eval(() => { const i = document.querySelector('input[aria-label="Length"]'); i.value = '14'; i.dispatchEvent(new Event('change')); });
+  await until('14 characters', () => p.eval(() => document.querySelector('.genout').textContent.length === 14));
+  await p.eval(() => { const l = [...document.querySelectorAll('.gcheck')].find((x) => x.textContent === '!@#$%^&*'); l.querySelector('input').click(); });
+  await p.eval(() => { const i = document.querySelector('input[aria-label="Minimum special"]'); i.value = '0'; i.dispatchEvent(new Event('change')); });
+  await until('no symbols', () => p.eval(() => /^[A-Za-z0-9]{14}$/.test(document.querySelector('.genout').textContent)));
+  await until('kept for the vault tab too', async () => { const { gen } = await storage(p, 'local'); return gen?.pw?.length === 14 && gen.pw.symbols === false; });
+  await button(p, 'Passphrase');
+  await until('words', () => p.eval(() => document.querySelector('.genout').textContent.split('-').length === 5));
+  await button(p, 'PIN');
+  await until('a PIN', () => p.eval(() => /^\d{6}$/.test(document.querySelector('.genout').textContent)));
+  await button(p, 'copy');
+  await settingRow(p, 'Generator history');
+  await until('the PIN in the history', () => p.eval(() => { const t = document.querySelector('.sgroup .mono')?.textContent || ''; if (!/^\d{6}$/.test(t)) throw new Error(document.querySelector('main').innerText.slice(0, 300)); return true; }));
+  await button(p, 'Clear history');
+  await shows(p, 'Nothing in your history yet');
+  assert.ok(await has(p, '.empty .art svg'), 'a picture');
+  // put the generator back as the other tests expect it
+  await p.eval(async () => chrome.storage.local.remove('gen'));
+  // the Send tab lists the vaults' Sends (the vault tab made one)
+  await button(p, 'Send');
+  await shows(p, 'Door code');
+  await button(p, 'copy link');
+  // searching for nothing shows a picture
+  await button(p, 'Vault');
+  await p.eval(() => { const q = document.getElementById('search'); q.value = 'zzzz-nothing'; q.dispatchEvent(new Event('input')); });
+  await shows(p, 'No matching items');
   await p.close();
 });
 
@@ -3806,6 +3842,8 @@ if (process.env.SHOTS) test('screenshots', async () => {
         await button(p, 'back'); await sleep(200);
       }
       await button(p, 'Generator'); await sleep(400); await p.shot(`${D}/popup-generator.png`);
+      await button(p, 'Send'); await sleep(900); await p.shot(`${D}/popup-send.png`);
+      await button(p, 'Generator'); await sleep(400); await settingRow(p, 'Generator history'); await sleep(400); await p.shot(`${D}/popup-history.png`);
       await button(p, 'Vault');
     }
     await writeFile(`${D}/popup-${theme}.json`, JSON.stringify(await box(p, 'body')));

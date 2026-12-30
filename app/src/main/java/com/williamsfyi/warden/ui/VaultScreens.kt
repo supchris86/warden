@@ -305,10 +305,9 @@ private fun VaultList(
     ) { pad ->
         PullToRefreshBox(isRefreshing = s.syncing, onRefresh = { warden.sync() }, modifier = Modifier.fillMaxSize().padding(pad)) {
             if (shown.isEmpty()) {
-                Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text(if (vault.items.isEmpty()) "Your vault is empty" else "Nothing matches", style = MaterialTheme.typography.titleLarge)
-                    if (vault.items.isEmpty()) Text("Add items in your Vaultwarden web vault; they'll show up here after a sync.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                    if (vault.items.isEmpty()) EmptyState(EmptyArt.VAULT, "Your vault is empty", "Add an item with the + button, or in your web vault: it shows up here after a sync.")
+                    else EmptyState(EmptyArt.SEARCH, "No matching items", "Nothing here matches. Try another word, or another filter.")
                 }
             } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (filter == "archive") item(key = "archivenote") {
