@@ -165,6 +165,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
    - Choose Warden for **Autofill**.
    - On Android 14+, turn Warden on under **Passwords, passkeys & accounts**.
    - Optional: turn on **Fallback autofill** for apps that ignore Android's autofill.
+   - Using Chrome or Brave? Tap **Fill in Chrome** / **Fill in Brave** under Filling in, and choose
+     **Autofill using another service** in the browser's Autofill services page.
 5. Optional: add Warden's tiles from the Quick Settings edit screen (pull down twice, then the pencil).
 6. Moving from another password manager on the same phone? Settings → Import → **Another app on this phone**.
 7. Optional: add the **Warden search** widget to your home screen, or touch and hold Warden's icon for its shortcuts.
@@ -232,6 +234,13 @@ On the phone:
   suggestions too). Turn it off in Settings, Filling in.
 - After you sign in somewhere new, Warden offers to save the login.
 - **Identities** fill address, name, email and phone forms (shipping, sign-up, checkout) in apps and browsers.
+
+**Chrome and Brave**
+- Chrome (135 and later) and Brave (1.81 and later) only let a password manager fill in websites after you choose
+  **Settings → Autofill services → Autofill using another service** in the browser. Until then they use their own.
+- Warden checks each Chrome and Brave on the phone (stable, beta, dev, canary, nightly), shows **On** or **Off** for each under
+  Settings, Filling in, and opens the right page with one tap. If one is still off, the Vault screen shows a one-time reminder.
+- Other browsers (Firefox, Edge, Samsung Internet, Vivaldi and others) work without a setting.
 
 **Fallback autofill** (for apps that ignore Android's autofill)
 - Turn it on in Settings, Autofill. It uses an Android accessibility service, and only when you ask: from the
@@ -307,6 +316,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.13.1 | Autofill in Chrome and Brave: checks each browser's "Autofill using another service" setting and opens it in one tap |
 | 0.13.0 | Watchtower: compromised websites and passkeys available; Emergency Kit; Wi-Fi QR codes; Markdown notes; PINs and memorable passwords; 2-step code copied after any autofill |
 | 0.12.0 | Watchtower, ready-made item types, Large Type, share by link, Quick Access widget and shortcuts |
 | 0.11.3 | Fix: the fingerprint or face prompt really does open by itself on the lock screen |

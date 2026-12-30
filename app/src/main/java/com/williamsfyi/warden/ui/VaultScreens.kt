@@ -797,6 +797,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
                     else "For apps that don't support autofill (uses Accessibility)", Icons.Rounded.AutoAwesome) { if (a11yOn) com.williamsfyi.warden.accessibility.WardenAccessibilityService.openSettings(context) else a11yDisclosure = true }
                 if (android.os.Build.VERSION.SDK_INT >= 34) SettingRow("Passkeys and passwords",
                     "Turn Warden on under Passwords, passkeys & accounts", Icons.Rounded.Key) { Integrations.openCredentialSettings(context) }
+                BrowserRows()
                 var copyCode by remember { mutableStateOf(warden.copyCodeAfterFill) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { SettingRow("Copy 2-step codes after autofill",

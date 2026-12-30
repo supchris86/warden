@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Watch
@@ -313,6 +314,48 @@ fun WifiQrSection(item: VaultItem) {
                         color = androidx.compose.ui.graphics.Color.Black, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                     Text("Point a phone's camera at the code", color = androidx.compose.ui.graphics.Color.DarkGray, style = MaterialTheme.typography.bodySmall)
                 }
+            }
+        }
+    }
+}
+
+/** Settings → Filling in: one row per installed Chrome or Brave, saying whether it lets Warden fill in. */
+@Composable
+fun BrowserRows() {
+    val context = LocalContext.current
+    var version by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    // Back from the browser's settings: look again.
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) version++ }
+        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val list = remember(version) { com.williamsfyi.warden.autofill.Browsers.installed(context).map { it to com.williamsfyi.warden.autofill.Browsers.state(context, it) } }
+    list.forEach { (b, st) ->
+        SettingRow("Fill in ${b.name}", when (st) {
+            com.williamsfyi.warden.autofill.Browsers.State.ON -> "On: ${b.name} lets Warden fill in websites"
+            com.williamsfyi.warden.autofill.Browsers.State.OFF -> "Off: tap, then choose Autofill using another service"
+            else -> "In ${b.name}: Settings → Autofill services → Autofill using another service"
+        }, Icons.Rounded.Language) { com.williamsfyi.warden.autofill.Browsers.openSettings(context, b) }
+    }
+}
+
+/** On the Vault screen, once: a browser on this phone still keeps Warden out. */
+@Composable
+fun BrowserTip(warden: Warden) {
+    val context = LocalContext.current
+    var dismissed by remember { mutableStateOf(warden.browserTipDismissed) }
+    if (dismissed || !Integrations.autofillEnabled(context)) return
+    val needing = remember { com.williamsfyi.warden.autofill.Browsers.needingSetup(context) }
+    val b = needing.firstOrNull() ?: return
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Let Warden fill in ${b.name}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            Text("${b.name} uses its own password manager until you choose Autofill using another service in its settings.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(top = 4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Button(onClick = { com.williamsfyi.warden.autofill.Browsers.openSettings(context, b) }) { Text("Open ${b.name} settings") }
+                TextButton(onClick = { dismissed = true; warden.browserTipDismissed = true }) { Text("Not now") }
             }
         }
     }
