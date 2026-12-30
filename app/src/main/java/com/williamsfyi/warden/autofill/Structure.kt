@@ -24,6 +24,13 @@ class FillTarget(
     val identityFields: List<Pair<AutofillId, String>> = emptyList(),
 ) {
     val isIdentity get() = identityFields.isNotEmpty()
+
+    /** This target with [focused] as its password field, unless Warden already knows what that box is (see [manual]). */
+    fun withFocused(focused: AutofillId?): FillTarget {
+        if (focused == null || focused in allIds) return this
+        if (isIdentity) return FillTarget(packageName, webDomain, emptyList(), listOf(focused), null, null)
+        return FillTarget(packageName, webDomain, usernameIds, listOf(focused) + passwordIds, usernameValue, passwordValue)
+    }
     val isEmpty get() = usernameIds.isEmpty() && passwordIds.isEmpty() && identityFields.isEmpty()
     val allIds get() = usernameIds + passwordIds + identityFields.map { it.first }
 
@@ -86,6 +93,14 @@ class FillTarget(
             if (identityForm) return FillTarget(pkg, domain, emptyList(), emptyList(), null, null, identity)
             return FillTarget(pkg, domain, users, passwords, userValue?.takeIf { it.isNotBlank() }, passwordValue?.takeIf { it.isNotEmpty() })
         }
+
+        /**
+         * A fill you asked for yourself: a keyboard's Fill password button (WM Keyboard's, for one) or a text box's own
+         * Autofill menu item. Android sends it for whatever box has focus, even one that doesn't look like a sign-in field.
+         * That box is taken as the password field (it's where you asked for one), next to any username Warden found;
+         * a box Warden already understood (a username, a password, an address) keeps its part.
+         */
+        fun manual(structure: AssistStructure, focused: AutofillId?): FillTarget = from(structure).withFocused(focused)
 
         /** Identity values that a sign-in screen also asks for, so they alone don't make a form an identity form. */
         private val LOGINISH = setOf("email", "username", "phone")

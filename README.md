@@ -235,6 +235,16 @@ On the phone:
   suggestions too). Turn it off in Settings, Filling in.
 - After you sign in somewhere new, Warden offers to save the login.
 - **Identities** fill address, name, email and phone forms (shipping, sign-up, checkout) in apps and browsers.
+- **Fill on request**: a keyboard's Fill password button (as in [WM Keyboard](https://github.com/wasi-master/wmkeyboard)) or a
+  text box's own **Autofill** menu item works in any field, even one that doesn't look like a sign-in: Warden takes that
+  box as the password field and offers the app's or site's logins, plus **Search Warden**.
+
+**Keyboards (WM Keyboard and others)**
+- Warden's logins show as chips in the keyboard's suggestion strip (Android 11 and later), in the keyboard's own colours
+  where it sets them. WM Keyboard shows up to six.
+- WM Keyboard's password-manager button opens Warden; what you copy there comes back on its paste chip, masked, since
+  Warden marks copied passwords and codes as sensitive. Keyboards that respect that mark (WM Keyboard does) keep them out
+  of their clipboard history.
 
 **Chrome and Brave**
 - Chrome (135 and later) and Brave (1.81 and later) only let a password manager fill in websites after you choose
@@ -329,6 +339,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.13.2 | Works with WM Keyboard's Fill password button (and any keyboard or text box that asks for a fill by hand) |
 | 0.13.1 | Autofill in Chrome and Brave: checks each browser's "Autofill using another service" setting and opens it in one tap |
 | 0.13.0 | Watchtower: compromised websites and passkeys available; Emergency Kit; Wi-Fi QR codes; Markdown notes; PINs and memorable passwords; 2-step code copied after any autofill |
 | 0.12.0 | Watchtower, ready-made item types, Large Type, share by link, Quick Access widget and shortcuts |

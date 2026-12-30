@@ -40,8 +40,12 @@ class WardenAutofillService : AutofillService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
-        val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
-        val target = FillTarget.from(structure)
+        val context = request.fillContexts.lastOrNull() ?: return callback.onSuccess(null)
+        val structure = context.structure
+        // Asked for by hand (a keyboard's Fill password button, or a text box's Autofill menu item): always answer,
+        // with the focused box as the password field if Warden wouldn't have filled it on its own.
+        val manual = request.flags and FillRequest.FLAG_MANUAL_REQUEST != 0
+        val target = if (manual) FillTarget.manual(structure, if (Build.VERSION.SDK_INT >= 28) context.focusedId else null) else FillTarget.from(structure)
         if (target.isEmpty || target.packageName == packageName) return callback.onSuccess(null)
         val warden = (application as WardenApp).warden
         val response = FillResponse.Builder()
