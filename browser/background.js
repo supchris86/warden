@@ -4,6 +4,9 @@
 import * as bw from './bw.js';
 import { fillTab } from './autofill.js';
 import { withStateLock } from './coord.js';
+import * as V from './vault.js';
+import { withDefaults, blockedHost } from './prefs.js';
+import { fillForm, valuesOf } from './formfill.js';
 import './background-extra.js';
 
 const local = chrome.storage.local, session = chrome.storage.session, td = new TextDecoder();
@@ -21,7 +24,9 @@ async function vault() {
 }
 async function build() {
   const version = stateVersion;
-  const stored = await local.get(['accounts', 'used', 'neverSave']);
+  const stored = await local.get(['accounts', 'used', 'neverSave', 'settings']);
+  const settings = withDefaults(stored.settings);
+  bw.setDefaultMatch(settings.uriMatch);
   const seen = new Set();
   const accounts = Array.isArray(stored.accounts) ? stored.accounts.filter((a) => accountId(a?.id) && !seen.has(a.id) && seen.add(a.id)) : [];
   const used = stored.used && typeof stored.used === 'object' ? stored.used : {};
@@ -92,7 +97,8 @@ async function build() {
   const rank = (id) => accounts.findIndex((a) => a.id === id);
   if (version !== stateVersion) return build();
   const equiv = new Map(accounts.map((a) => [a.id, bw.equivalents(eq[`${a.id}:eq`])]))
-  return (state = { accounts, used, neverSave, items, open, equiv, rank });
+  forms = null;
+  return (state = { accounts, used, neverSave, items, open, equiv, rank, settings });
 }
 const forSite = (v, url) => bw.forSite(v.items, url, (i) => v.equiv.get(i.a), v.rank, v.used);
 const markUsed = (i) => {
@@ -146,7 +152,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   // it only holds a passkey: the next login may be someone else's, so ask in the popup
   if (!item.password && item.passkeys && items.length > 1) return chrome.action.openPopup().catch(() => {});
   const open = await stillOpen(item);
-  const code = item.totp ? (await bw.totp(item.totp).catch(() => null))?.code || null : null;
+  const code = item.totp && v.settings.copyTotp ? (await bw.totp(item.totp).catch(() => null))?.code || null : null;
   if (await fillTab(tab.id, item, v.equiv.get(item.a), code, open)) await markUsed(item);
 });
 
@@ -197,7 +203,7 @@ async function submitted({ tab: { id: tabId, url: tabUrl }, frameId, url }, cred
   const named = !!username;
   if (!prev?.offer || more) username ||= prev?.username || '';
   const v = await vault();
-  if (!v.open || v.neverSave.includes(new URL(url).hostname)) return session.set({ [key]: { at: now, username: '', url, origin, unsure: true, sent: true } });
+  if (!v.open || v.neverSave.includes(new URL(url).hostname) || blockedHost(v.neverSave, url)) return session.set({ [key]: { at: now, username: '', url, origin, unsure: true, sent: true } });
   const logins = forSite(v, url);
   const lower = username.toLowerCase();
   // A change-password form names its login by the old password. Without that or a username it could be any login's.
@@ -254,6 +260,8 @@ async function offerSave(tabId, tab) {
   });
   if (!p?.offer) return;
   if (Date.now() - p.at > 60e3) return;
+  const { settings: s } = await vault(); // Settings > Notifications, and blocked domains
+  if (!(p.offer.kind === 'update' ? s.askUpdate : s.askAdd) || blockedHost(s.blocked, p.url)) return;
   let current;
   try { current = new URL(tab.url); } catch { return; }
   if (!http(tab.url) || bw.baseDomain(current.hostname) !== p.offer.domain) return;
@@ -392,7 +400,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       && senderOrigin
       ? passkey(m, sender).catch(() => ({ bwliteRes: m.bwliteReq, fallback: true }))
       : Promise.resolve({ bwliteRes: m.bwliteReq, fallback: true })
-    : m?.bwliteMenu === true && sender.tab && http(sender.url) ? menu(sender)
+    : m?.bwliteMenu === true && sender.tab && http(sender.url) ? menu(sender, m.how)
+    : m?.wardenAutoload === true && sender.tab ? autoload(sender)
+    : (m?.wardenForms === 'card' || m?.wardenForms === 'identity') && sender.tab && http(sender.url) ? formMenu(m.wardenForms, sender)
+    : typeof m?.wardenFormFill === 'string' && m.wardenFormFill.length < 200 && sender.tab && http(sender.url) ? formFill(m.wardenFormFill, sender)
     : typeof m?.bwliteFillKey === 'string' && m.bwliteFillKey.length < 200 && sender.tab && http(sender.url) ? fillFromMenu(m.bwliteFillKey, sender)
     : m?.bwliteSubmit && sender.tab ? (submitting = submitting.then(() => submitted(sender, m.bwliteSubmit)).catch(() => {})).then(() => null)
     : typeof m?.bwliteSaveDrop === 'string' && sender.tab && sender.frameId === 0 ? (submitting = submitting.then(() => barGone(sender.tab.id, m.bwliteSaveDrop, m.left)).catch(() => {})).then(() => null)
@@ -418,9 +429,10 @@ const geist = () => (geistUrl ??= fetch(chrome.runtime.getURL('fonts/Geist.woff2
 }).catch(() => (geistUrl = undefined, null)));
 
 // The menu sees usernames and names only; the password goes out on a click, to the frame whose URL matches.
-async function menu(sender) {
+async function menu(sender, how) {
   if (!http(sender.url)) return [];
   const v = await vault();
+  if (!v.settings.inlineMenu || (v.settings.menuOnClick && how !== 'click') || blockedHost(v.settings.blocked, sender.url)) return [];
   const multi = v.accounts.length > 1;
   return forSite(v, sender.url).filter((i) => !i.reprompt).slice(0, 8).map((i) => ({
     k: `${i.a}:${i.id}`, username: i.username, name: multi ? `${i.name} · ${v.accounts.find((a) => a.id === i.a)?.label}` : i.name,
@@ -432,9 +444,56 @@ async function fillFromMenu(k, sender) {
   const item = v.items.find((i) => `${i.a}:${i.id}` === k);
   if (!item || item.reprompt || !http(sender.url) || !bw.matches(item, sender.url, v.equiv.get(item.a))) return null;
   const open = await stillOpen(item);
-  const code = item.totp ? (await bw.totp(item.totp).catch(() => null))?.code || null : null;
+  const code = item.totp && v.settings.copyTotp ? (await bw.totp(item.totp).catch(() => null))?.code || null : null;
   if (!await open()) return null;
   return { username: item.username, password: item.password, code };
+}
+
+// Autofill on page load (off unless turned on in Settings > Autofill): the site's top login, on https pages only, never a
+// re-prompt login, and only logins that allow it (their own choice from another Bitwarden app, else the default).
+async function autoload(sender) {
+  const v = await vault();
+  if (!v.settings.autoload || !https(sender.url) || blockedHost(v.settings.blocked, sender.url)) return null;
+  const [item] = forSite(v, sender.url).filter((i) => !i.reprompt && i.password && (i.autoload ?? v.settings.autoloadDefault));
+  if (!item) return null;
+  const open = await stillOpen(item);
+  if (!await open()) return null;
+  return { username: item.username, password: item.password, code: null };
+}
+
+// Cards and identities for the menu under card and address fields: from each open vault's whole (encrypted) copy,
+// decrypted here and dropped when anything in storage changes.
+let forms = null, formsAt = 0;
+async function formItems() {
+  if (forms && Date.now() - formsAt < 60e3) return forms;
+  const v = await vault(), out = [];
+  const held = await session.get(v.accounts.map((a) => `${a.id}:key`));
+  for (const a of v.accounts) {
+    const k = held[`${a.id}:key`];
+    if (!k) continue;
+    try {
+      const saved = await V.savedSync(a);
+      if (!saved) continue;
+      const model = await V.openSync({ ...saved, ciphers: (saved.ciphers || []).filter((c) => c.type === 3 || c.type === 4) }, bw.unb64(k), a.id);
+      out.push(...model.items.filter((i) => (i.type === 3 || i.type === 4) && !i.deleted && !i.archived && !i.reprompt));
+    } catch {}
+  }
+  formsAt = Date.now();
+  return (forms = out);
+}
+async function formMenu(kind, sender) {
+  const v = await vault();
+  const s = v.settings;
+  if (!s.inlineMenu || blockedHost(s.blocked, sender.url) || !(kind === 'card' ? s.menuCards : s.menuIdentities)) return [];
+  const type = kind === 'card' ? 3 : 4;
+  return (await formItems()).filter((i) => i.type === type).slice(0, 8).map((i) => ({ k: `${i.a}:${i.id}`, title: i.name, sub: V.subtitle(i) || (type === 3 ? 'Card' : 'Identity') }));
+}
+// Every frame of the tab: card fields are often split over the checkout's frames (one per field).
+async function formFill(k, sender) {
+  const item = (await formItems()).find((i) => `${i.a}:${i.id}` === k);
+  if (!item || !Number.isInteger(sender.tab?.id)) return 0;
+  const res = await chrome.scripting.executeScript({ target: { tabId: sender.tab.id, allFrames: true }, func: fillForm, args: [valuesOf(item)] }).catch(() => []);
+  return res.reduce((n, x) => n + (x.result || 0), 0);
 }
 
 // --- passkeys: check the request and open a Warden window for it; that window (popup.js passkeyView) answers the
@@ -493,6 +552,7 @@ async function relatedOrigins(rpId, origin) {
 // passkey for the site (e.g. it wants a security key).
 async function mayAnswer(kind, rpId) {
   const v = await vault();
+  if (!v.settings.askPasskeys) return false; // Settings > Notifications: the browser's own passkey prompt instead
   if (kind === 'create' || !v.accounts.length) return v.accounts.length > 0;
   return v.open < v.accounts.length || v.items.some((i) => i.passkeys?.some((p) => typeof p.rpId === 'string' && p.rpId.toLowerCase() === rpId));
 }

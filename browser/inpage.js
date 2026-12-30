@@ -115,7 +115,8 @@ if (!globalThis.bwliteFill) {
   let menu, menuFor, asked = 0;
   const closeMenu = () => (asked++, menu?.remove(), (menu = menuFor = null)); // also drops an answer still on its way
   const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-  function showMenu(field, logins) {
+  // entries: [{ title, sub, letter, pick }]; pick runs on a real click on the visible menu.
+  function showMenu(field, entries) {
     loadFont();
     const r = field.getBoundingClientRect();
     menuFor = field;
@@ -136,39 +137,82 @@ if (!globalThis.bwliteFill) {
       b, small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       b { font-weight: 600; line-height: 18px; } small { opacity: .65; font-size: 12px; line-height: 16px; }`));
     const box = root.appendChild(document.createElement('div'));
-    for (const l of logins) {
+    for (const x of entries) {
       const b = box.appendChild(document.createElement('button'));
       const text = document.createElement('span');
-      text.append(el('b', l.username || '(no username)'), el('small', l.name));
-      b.append(el('i', ((l.name || '?').replace(/^(www\.)/i, '')[0] || '?').toUpperCase()), text);
+      text.append(el('b', x.title), el('small', x.sub));
+      b.append(el('i', x.letter), text);
       b.addEventListener('click', async (e) => {
         if (!e.isTrusted) return;
         // the page can focus the field itself, hide this menu and draw a decoy under it: fill only a click on the visible menu
         const cs = getComputedStyle(menu);
         if (cs.opacity !== '1' || cs.visibility !== 'visible' || document.elementFromPoint(e.clientX, e.clientY) !== menu) return closeMenu();
         closeMenu();
-        const c = await chrome.runtime.sendMessage({ bwliteFillKey: l.k }).catch(() => null);
-        if (!c || !bwliteFill(c.username, c.password, c.code)) return;
-        const [a, ...id] = l.k.split(':');
-        chrome.runtime.sendMessage({ bwliteUsed: { a, id: id.join(':') } }).catch(() => {});
+        x.pick();
       });
     }
     root.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the field so the click lands
     document.documentElement.append(menu);
   }
-  async function maybeShow(f) {
+  const letter = (name) => ((name || '?').replace(/^(www\.)/i, '')[0] || '?').toUpperCase();
+  const loginEntry = (l) => ({ title: l.username || '(no username)', sub: l.name, letter: letter(l.name), pick: async () => {
+    const c = await chrome.runtime.sendMessage({ bwliteFillKey: l.k }).catch(() => null);
+    if (!c || !bwliteFill(c.username, c.password, c.code)) return;
+    const [a, ...id] = l.k.split(':');
+    chrome.runtime.sendMessage({ bwliteUsed: { a, id: id.join(':') } }).catch(() => {});
+  } });
+  // Card and address fields, by their autocomplete attribute first, then by what they're called (as formfill.js reads them).
+  const CARD_AC = /^cc-(name|number|exp|exp-month|exp-year|csc)$/;
+  const CARD_WORDS = /(card.?number|cc.?num|cardnum|card.?holder|name.?on.?card|cvv|cvc|security.?code|expir|exp.?date|valid.?thru)/i;
+  const ID_AC = /^(name|given-name|additional-name|family-name|organization|street-address|address-line[123]|address-level[12]|postal-code|country(-name)?|tel(-national)?|email)$/;
+  const ID_WORDS = /(first.?name|last.?name|full.?name|surname|street|address|city|town|zip|postal|post.?code|province|country|phone|mobile)/i;
+  const formKind = (f) => {
+    if (!(f instanceof HTMLInputElement) || !['text', 'tel', 'email', 'number', ''].includes(f.type) || f.disabled || f.readOnly) return null;
+    const ac = kind(f).replace(/^(section-\S+\s+)?(shipping|billing)\s+/, '').trim().toLowerCase();
+    if (/^(off|false|username|current-password|new-password|one-time-code)$/.test(ac)) return null;
+    const words = [f.name, f.id, f.placeholder, f.getAttribute('aria-label'), f.labels?.[0]?.textContent].filter(Boolean).join(' ');
+    if (CARD_AC.test(ac) || (!ac && CARD_WORDS.test(words))) return 'card';
+    if (ID_AC.test(ac) || (!ac && ID_WORDS.test(words) && !/search|coupon|promo/i.test(words))) return 'identity';
+    return null;
+  };
+  async function maybeShow(f, how) {
     if (filling || f === menuFor) return;
     closeMenu();
-    const { user, pw, fields } = loginFields(false);
-    if ((f !== user && f !== pw) || refuses(user, pw, fields) || kind(f) === 'new-password') return;
     const ask = asked;
-    const logins = await chrome.runtime.sendMessage({ bwliteMenu: true }).catch(() => null);
-    if (logins?.length && document.activeElement === f && asked === ask) showMenu(f, logins);
+    const { user, pw, fields } = loginFields(false);
+    if (f === user || f === pw) {
+      if (refuses(user, pw, fields) || kind(f) === 'new-password') return;
+      const logins = await chrome.runtime.sendMessage({ bwliteMenu: true, how }).catch(() => null);
+      if (logins?.length && document.activeElement === f && asked === ask) showMenu(f, logins.map(loginEntry));
+      return;
+    }
+    const fk = pw ? null : formKind(f); // not beside a password: that's a login or a sign-up form
+    if (!fk || (how !== 'click' && menuOnClick)) return;
+    const items = await chrome.runtime.sendMessage({ wardenForms: fk }).catch(() => null);
+    if (items?.length && document.activeElement === f && asked === ask) showMenu(f, items.map((x) => ({ title: x.title, sub: x.sub, letter: letter(x.title),
+      pick: () => chrome.runtime.sendMessage({ wardenFormFill: x.k }).catch(() => {}) })));
   }
+  // Settings > Autofill > Display suggestions only when a field is clicked: the login menu asks the background itself.
+  let menuOnClick = false;
+  chrome.storage?.local?.get('settings').then(({ settings }) => { menuOnClick = !!settings?.menuOnClick; }).catch(() => {});
   // click too: a field the page focused before this script ran (autofocus) gets no focusin when clicked
-  document.addEventListener('focusin', (e) => maybeShow(e.target), true);
-  document.addEventListener('click', (e) => e.isTrusted && e.target === document.activeElement && maybeShow(e.target), true);
-  if (document.activeElement instanceof HTMLInputElement) maybeShow(document.activeElement);
+  document.addEventListener('focusin', (e) => maybeShow(e.target, 'focus'), true);
+  document.addEventListener('click', (e) => e.isTrusted && e.target === document.activeElement && maybeShow(e.target, 'click'), true);
+  if (document.activeElement instanceof HTMLInputElement) maybeShow(document.activeElement, 'focus');
+
+  // Autofill on page load, when turned on in Settings: once per page, into a visible password field that's still empty.
+  let autoloaded = false;
+  const autoload = async () => {
+    if (autoloaded) return;
+    const pw = [...document.querySelectorAll('input[type=password]')].find((i) => visible(i) && !i.value && kind(i) !== 'new-password');
+    if (!pw) return;
+    autoloaded = true;
+    const c = await chrome.runtime.sendMessage({ wardenAutoload: true }).catch(() => null);
+    if (c?.password && !pw.value) bwliteFill(c.username, c.password, null);
+  };
+  // and once more when the page is idle: pages that draw their login form after loading
+  const autoloadTwice = () => { autoload(); globalThis.requestIdleCallback?.(() => autoload(), { timeout: 2000 }); };
+  if (document.readyState === 'complete') autoloadTwice(); else addEventListener('load', autoloadTwice, { once: true });
   document.addEventListener('focusout', (e) => e.target === menuFor && closeMenu(), true);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && closeMenu(), true);
   addEventListener('scroll', closeMenu, true);

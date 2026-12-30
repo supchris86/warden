@@ -150,8 +150,9 @@ async function run(btn, err, fn) {
 async function start() {
   let s;
   [st, s, [tab]] = await Promise.all([
-    local.get(['accounts', 'used', 'deviceId', 'neverLock', 'server', 'email', 'kdf', 'protectedKey', 'tokens', 'persistKey', 'rememberEmail', 'loginServer']),
+    local.get(['accounts', 'used', 'deviceId', 'neverLock', 'server', 'email', 'kdf', 'protectedKey', 'tokens', 'persistKey', 'rememberEmail', 'loginServer', 'settings', 'neverSave']),
     session.get(null), chrome.tabs.query({ active: true, currentWindow: true })]);
+  bw.setDefaultMatch?.(st.settings?.uriMatch); // Settings > Autofill > Default URI match detection
   if (mode === 'pk') {
     if (!(pk = s[`pk:${modeKey}`])) return window.close();
     if (!['create', 'get'].includes(pk.kind) || typeof pk.id !== 'string' || !Number.isInteger(pk.tabId)
@@ -821,7 +822,7 @@ async function fill(item, confirmed) {
   if (!key) return status('Vault locked; unlock it before filling');
   if (item.reprompt && !confirmed) return repromptView(item, (now) => fill(now, true));
   let code = null;
-  if (item.totp) code = (await bw.totp(item.totp).catch(() => null))?.code;
+  if (item.totp && st.settings?.copyTotp !== false) code = (await bw.totp(item.totp).catch(() => null))?.code;
   const guard = async () => {
     const current = await session.get(`${item.a}:key`);
     // a sync may have changed or removed the login meanwhile
@@ -981,6 +982,19 @@ function vaultView() {
       out.push(section('All items', vault.length, rest.length > 50 ? h('p', { className: 'context' }, 'First 50 shown: search to find the rest') : '', rest.slice(0, 50).map(card)));
     } else out.push(section('All items', items.length, context, shown.map(card)));
     list.replaceChildren(...out);
+    // Settings > Autofill: cards and identities among the suggestions, on a page that can take them
+    const kinds = [st.settings?.vaultCards && 3, st.settings?.vaultIdentities && 4].filter(Boolean);
+    if (!s && host && kinds.length && tab?.id && /^https?:/i.test(pageUrl || '')) {
+      const drawn = out[0];
+      Promise.all([loadOthers(), import('./formfill.js')]).then(([o, F]) => {
+        if (!drawn.isConnected) return;
+        const extra = o.items.filter((i) => kinds.includes(i.type)).sort((x, y) => x.type - y.type || collator.compare(x.name, y.name)).slice(0, 10);
+        if (!extra.length) return;
+        drawn.append(...extra.map((i) => otherCard(i, o.V, F)));
+        const count = drawn.querySelector?.('.count');
+        if (count) count.textContent = String(items.length + extra.length);
+      }).catch(() => {});
+    }
   };
   // --- the Type filter -------------------------------------------------------------------------------------------------
   const chipIcon = h('span', { className: 'tile' }), chipLabel = h('span', {});
@@ -1123,23 +1137,6 @@ async function generatorView() {
 /** Settings in the popup: your vaults, Never lock, theme, lock, cards and addresses, and the full vault's settings. */
 function settingsView() {
   const multi = accounts.length > 1;
-  const neverLock = h('input', {
-    id: 'never-lock', type: 'checkbox', checked: !!st.neverLock,
-    onchange: async () => {
-      await withStateLock(async () => {
-        const latest = normalizedAccounts((await local.get('accounts')).accounts);
-        const held = await session.get(latest.map((a) => `${a.id}:key`));
-        const next = latest.map((a) => {
-          const copy = { ...a }, key = held[`${a.id}:key`];
-          if (neverLock.checked && key) copy.persistKey = key;
-          else delete copy.persistKey;
-          return copy;
-        });
-        await local.set({ neverLock: (st.neverLock = neverLock.checked), accounts: next });
-        adoptAccounts(next);
-      });
-    },
-  });
   const item = (name, label, sub, right, onclick) => h(onclick ? 'button' : 'div', { type: onclick ? 'button' : null, className: 'setting', onclick }, h('span', { className: 'sicon' }, icon(name)),
     h('span', { className: 'stext' }, h('b', {}, label), sub && h('small', {}, sub)), right || (onclick ? h('span', { className: 'chev' }, '›') : ''));
   const theme = themeButton();
@@ -1149,10 +1146,12 @@ function settingsView() {
         item('users', multi ? `Vaults (${accounts.length})` : 'Vaults', 'Add, rename, reorder or remove', null, accountsView),
         locked().length ? item('lock', `${locked().length} locked`, 'Unlock with your master password or PIN', null, unlockView) : ''),
       h('div', { className: 'sgroup' },
-        h('label', { className: 'setting' }, h('span', { className: 'sicon' }, icon('key')), h('span', { className: 'stext' }, h('b', {}, 'Never lock'),
-          h('small', {}, 'Keeps the vault keys on this computer after a browser restart. Anyone with this browser profile can then open them.')), neverLock),
+        item('shield', 'Account security', 'Unlock options, session timeout, devices, master password', null, () => securityView().catch((e) => status(e.message))),
         item('moon', 'Appearance', 'Follows your system until you pick one', theme),
         item('lock', 'Lock now', '', null, lockAll)),
+      h('div', { className: 'sgroup' },
+        item('wand', 'Autofill', 'Suggestions, shortcut, page load, clipboard, blocked sites', null, () => autofillView().catch((e) => status(e.message))),
+        item('bell', 'Notifications', 'Asking to save logins and passkeys', null, () => notifyView().catch((e) => status(e.message)))),
       h('div', { className: 'sgroup' },
         tab?.id && /^https?:/i.test(pageUrl || '') ? item('card', 'Cards & addresses', `Fill a card or an address into ${host}`, null, () => formsView().catch((e) => status(e.message))) : '',
         item('popout', 'Open the full vault', 'Every item type, Watchtower, import and export', null, openVault),
@@ -1160,6 +1159,333 @@ function settingsView() {
       h('p', { className: 'context center' }, `Warden for Brave ${chrome.runtime.getManifest?.().version || ''}`),
       h('p', { id: 'status', className: 'err' })),
     tabs('Settings'));
+}
+
+// --- Settings > Autofill and Notifications: laid out like Bitwarden's, kept in `settings` with the vault tab's ---------------
+
+/** Never lock: keeps the vault keys on this computer after a browser restart (Account security > Timeout > Never). */
+async function applyNeverLock(on) {
+  await withStateLock(async () => {
+    const latest = normalizedAccounts((await local.get('accounts')).accounts);
+    const held = await session.get(latest.map((a) => `${a.id}:key`));
+    const next = latest.map((a) => {
+      const copy = { ...a }, key = held[`${a.id}:key`];
+      if (on && key) copy.persistKey = key;
+      else delete copy.persistKey;
+      return copy;
+    });
+    await local.set({ neverLock: (st.neverLock = on), accounts: next });
+    adoptAccounts(next);
+  });
+}
+
+// --- Settings > Account security -----------------------------------------------------------------------------------------
+// With several open vaults a picker on top says which one devices, the fingerprint phrase, two-step login and the
+// master password are for; unlock options and the timeout are for all of them.
+let secAccount = null;
+const TIMEOUTS = [['1', '1 minute'], ['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 hour'], ['240', '4 hours'],
+  ['locked', 'On system lock'], ['restart', 'On browser restart'], ['never', 'Never'], ['custom', 'Custom']];
+async function securityView() {
+  const U = await import('./unlock.js');
+  const open = unlocked();
+  if (!open.length) return unlockView();
+  const a = open.find((x) => x.id === secAccount) || open[0];
+  secAccount = a.id;
+  const sx = st.settings || {};
+  const pins = await Promise.all(open.map((x) => U.hasPin(x))), bios = await Promise.all(open.map((x) => U.hasBio(x)));
+  const hasPin = pins.some(Boolean), hasBio = bios.some(Boolean);
+
+  const bioRow = toggle('Unlock with Windows Hello', 'Your fingerprint, face or Windows PIN. Turned on in the full vault, where Windows can ask you.', hasBio, async (on, input) => {
+    if (on) { input.checked = false; chrome.runtime.sendMessage({ wardenOpen: 'view=settings' }).catch(() => {}); if (!mode) window.close(); return; }
+    for (const x of open) await U.removeBio(x);
+    status('Windows Hello unlock is off');
+    paintBio(false);
+  });
+  const askBio = toggle('Ask for Windows Hello on launch', 'When you unlocked with it last time', sx.autoBio !== false, (on) => saveSettings({ autoBio: on }), { indent: true });
+  const paintBio = (on) => { askBio.input.disabled = !on; askBio.className = `setting indent${on ? '' : ' off'}`; };
+  paintBio(hasBio);
+
+  const pin1 = h('input', { type: 'password', inputMode: 'numeric', autocomplete: 'off', placeholder: 'New PIN, 4 to 12 digits', 'aria-label': 'New PIN' });
+  const pin2 = h('input', { type: 'password', inputMode: 'numeric', autocomplete: 'off', placeholder: 'The same PIN again', 'aria-label': 'The same PIN again' });
+  const pinForm = h('form', { className: 'pinform', hidden: true, onsubmit: async (e) => {
+    e.preventDefault();
+    if (!/^\d{4,12}$/.test(pin1.value)) return status('A PIN is 4 to 12 digits');
+    if (pin1.value !== pin2.value) return status('The PINs don\'t match');
+    try { for (const x of open) await U.setPin(x, keys[x.id], pin1.value); } catch (err) { return status(err.message); }
+    pin1.value = pin2.value = '';
+    pinForm.hidden = true;
+    pinRow.input.checked = true;
+    status(`PIN set${open.length > 1 ? ' for your open vaults' : ''}. Five wrong tries removes it.`);
+  } }, pin1, pin2, h('div', { className: 'inline' }, h('button', { type: 'submit', className: 'primary' }, 'Set PIN'),
+    h('button', { type: 'button', onclick: () => { pinForm.hidden = true; pinRow.input.checked = false; } }, 'Cancel')));
+  const pinRow = toggle('Unlock with PIN', 'Instead of the master password. Five wrong tries removes it.', hasPin, async (on) => {
+    if (on) { pinForm.hidden = false; pin1.focus(); return; }
+    pinForm.hidden = true;
+    for (const x of open) await U.removePin(x);
+    status('PIN removed');
+  });
+
+  const now = st.neverLock ? 'never' : String(sx.autoLock ?? 'restart');
+  const known = TIMEOUTS.some(([v]) => v === now);
+  const custom = h('input', { type: 'number', min: 1, max: 240, value: known ? 20 : Number(now) || 20, 'aria-label': 'Minutes', onchange: () => saveCustom() });
+  const customRow = h('div', { className: 'customtime', hidden: known }, custom, h('span', {}, 'minutes idle (up to 4 hours)'));
+  const saveCustom = async () => {
+    const m = Math.min(240, Math.max(1, Math.round(Number(custom.value) || 0)));
+    custom.value = m;
+    if (st.neverLock) await applyNeverLock(false);
+    await saveSettings({ autoLock: String(m) });
+  };
+  const timeout = choice('Timeout', 'When Warden locks by itself', known ? now : 'custom', TIMEOUTS, async (v) => {
+    customRow.hidden = v !== 'custom';
+    if (v === 'custom') return saveCustom();
+    if (v === 'never') { await applyNeverLock(true); return status('Never lock: anyone with this browser profile can open your vaults'); }
+    if (st.neverLock) await applyNeverLock(false);
+    await saveSettings({ autoLock: v });
+  });
+  timeout.select.id = 'timeout';
+  timeout.append(customRow);
+  const action = choice('Timeout action', 'Log out removes the vault from this browser; you sign in again to get it back.', sx.timeoutAction === 'logout' ? 'logout' : 'lock',
+    [['lock', 'Lock'], ['logout', 'Log out']], (v) => saveSettings({ timeoutAction: v }));
+  action.select.id = 'timeout-action';
+
+  const link = (label, sub, onclick, right = h('span', { className: 'chev' }, '›')) => h('button', { type: 'button', className: 'setting', onclick },
+    h('span', { className: 'stext' }, h('b', {}, label), sub && h('small', {}, sub)), right);
+  const picker = open.length > 1 ? choice('Vault', 'For devices, the fingerprint phrase, two-step login and the master password', a.id, open.map((x) => [x.id, x.label || x.email]), (v) => { secAccount = v; securityView(); }) : '';
+  const web = a.server.replace(/\/$/, '');
+
+  subPage('Account security', settingsView,
+    picker && h('div', { className: 'sgroup' }, picker),
+    sgTitle('Unlock options'),
+    h('div', { className: 'sgroup' }, U.bioSupported() ? bioRow : '', U.bioSupported() ? askBio : '', pinRow, pinForm),
+    sgTitle('Session timeout'),
+    h('div', { className: 'sgroup' }, timeout, action),
+    sgTitle('Manage devices'),
+    h('div', { className: 'sgroup' }, link('Devices', 'Where this account is signed in', () => devicesView(a).catch((e) => status(e.message)))),
+    sgTitle('Other options'),
+    h('div', { className: 'sgroup' },
+      link('Fingerprint phrase', '', () => fingerprintView(a).catch((e) => status(e.message))),
+      link('Two-step login', 'Set up in your web vault', () => openBrowserPage(`${web}/#/settings/security/two-factor`), icon('open')),
+      link('Change master password', '', () => passwordView(a))));
+}
+
+async function devicesView(a) {
+  const V = await import('./vault.js');
+  const list = h('div', { className: 'sgroup' }, h('p', { className: 'snote' }, 'Loading…'));
+  subPage('Devices', securityView, h('p', { className: 'context' }, `Signed in to ${a.email}`), list);
+  const KINDS = { 0: 'Android', 1: 'iPhone', 2: 'Chrome extension', 3: 'Firefox extension', 4: 'Opera extension', 5: 'Edge extension', 6: 'Windows', 7: 'Mac', 8: 'Linux',
+    9: 'Chrome', 10: 'Firefox', 11: 'Opera', 12: 'Edge', 13: 'Internet Explorer', 14: 'Unknown browser', 15: 'Android', 16: 'Windows app', 17: 'Mac app', 18: 'Linux app',
+    19: 'Safari extension', 20: 'Brave', 21: 'Vivaldi', 22: 'Vivaldi extension', 23: 'Safari', 24: 'Command line', 25: 'Windows CLI', 26: 'Mac CLI', 27: 'Linux CLI' };
+  const draw = async () => {
+    let devs;
+    try { devs = await V.devices(a); } catch (e) { list.replaceChildren(h('p', { className: 'snote' }, `Couldn't load devices: ${e.message}`)); return; }
+    devs.sort((x, y) => (y.identifier === st.deviceId) - (x.identifier === st.deviceId) || String(y.creationDate).localeCompare(String(x.creationDate)));
+    list.replaceChildren(...(devs.length ? devs.map((d) => {
+      const me = d.identifier === st.deviceId;
+      const when = d.creationDate ? new Date(d.creationDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+      return h('div', { className: 'setting' }, h('span', { className: 'sicon' }, icon(me ? 'shield' : 'globe')),
+        h('span', { className: 'stext' }, h('b', {}, d.name || KINDS[d.type] || 'Device'), h('small', {}, [KINDS[d.type], when && `since ${when}`].filter(Boolean).join(' · '))),
+        me ? h('span', { className: 'tag' }, 'This device') : h('button', { type: 'button', className: 'quiet', title: 'Sign this device out', onclick: async (e) => {
+          e.target.disabled = true;
+          try { await V.removeDevice(a, d.id); status('Device removed'); await draw(); } catch (err) { e.target.disabled = false; status(`Your server didn't remove it (${err.message})`); }
+        } }, 'Remove'));
+    }) : [h('p', { className: 'snote' }, 'No devices.')]));
+  };
+  await draw();
+}
+
+async function fingerprintView(a) {
+  const [V, T] = await Promise.all([import('./vault.js'), import('./tools.js')]);
+  const saved = await V.savedSync(a);
+  if (!saved) throw new Error('Open the full vault once to load your account');
+  const kr = await V.keyring(saved.profile, keys[a.id]);
+  const phrase = await T.fingerprint(saved.profile.id, await V.publicKey(kr.priv));
+  subPage('Fingerprint phrase', securityView,
+    h('p', { className: 'context' }, `For ${a.email}. Compare it with the one your web vault shows (Settings, My account) when you approve a sign-in or share with someone.`),
+    h('div', { className: 'phrase' }, ...phrase.split('-').map((w) => h('span', {}, w))));
+}
+
+function passwordView(a) {
+  const eye = (input) => h('button', { type: 'button', className: 'ib eye', title: 'Show', 'aria-label': 'Show', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; } }, icon('eye'), h('span', { className: 'sr' }, 'show'));
+  const field = (label, input, note) => h('label', { className: 'field' }, h('span', {}, label), h('span', { className: 'pw' }, input, input.type === 'password' && eye(input)), note);
+  const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const next = h('input', { type: 'password', autocomplete: 'new-password', required: true, minLength: 12, oninput: () => meter() });
+  const again = h('input', { type: 'password', autocomplete: 'new-password', required: true });
+  const hint = h('input', { type: 'text', maxLength: 50, oninput: () => (count.textContent = `${hint.value.length}/50`) });
+  const count = h('span', {}, '0/50');
+  const breach = h('input', { type: 'checkbox', checked: true });
+  const bar = h('div', { className: 'meter' }, h('i'));
+  const meter = () => { const v = next.value, kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^\w]/].filter((r) => r.test(v)).length; bar.firstChild.style.width = `${Math.min(100, (v.length * 4 + kinds * 10))}%`; };
+  const go = h('button', { type: 'submit', className: 'primary wide' }, 'Change master password');
+  subPage('Change master password', securityView,
+    h('div', { className: 'warnbox' }, h('b', {}, 'Warning'), 'After changing your password you need to log in with the new one. Active sessions on other devices are logged out within one hour.'),
+    h('form', { className: 'pwform', onsubmit: async (e) => {
+      e.preventDefault();
+      if (next.value.length < 12) return status('The new master password needs at least 12 characters');
+      if (next.value !== again.value) return status('The new passwords don\'t match');
+      if (next.value === cur.value) return status('That\'s your current master password');
+      if (hint.value && hint.value.toLowerCase().includes(next.value.toLowerCase())) return status('The hint can\'t contain your password');
+      go.disabled = true;
+      try {
+        if (breach.checked) {
+          const T = await import('./tools.js');
+          const n = await T.pwnedCount?.(next.value).catch(() => 0);
+          if (n) { go.disabled = false; return status(`This password is in ${n.toLocaleString()} known data breaches. Pick another, or untick the check.`); }
+        }
+        const V = await import('./vault.js');
+        const ok = await V.changePassword(a, keys[a.id], cur.value, next.value, hint.value.trim());
+        cur.value = next.value = again.value = '';
+        await securityView();
+        status(ok ? 'Master password changed' : 'Master password changed. Log in again with the new one: Vaults, then Add vault with the same email.');
+      } catch (err) { go.disabled = false; status(err.message); }
+    } },
+      field('Current master password', cur),
+      field('New master password', next, h('small', {}, h('b', {}, 'Important: '), 'your master password can\'t be recovered if you forget it. 12 character minimum.')), bar,
+      field('Confirm new master password', again),
+      field('Master password hint', hint, h('small', {}, 'If you forget your password, the hint can be sent to your email. ', count, ' character maximum.')),
+      h('label', { className: 'check' }, breach, 'Check known data breaches for this password'),
+      go));
+  cur.focus();
+}
+
+async function saveSettings(patch) {
+  await withLock('settings', async () => {
+    const { settings } = await local.get('settings');
+    st.settings = { ...(settings && typeof settings === 'object' ? settings : {}), ...patch };
+    await local.set({ settings: st.settings });
+  });
+  if ('uriMatch' in patch) bw.setDefaultMatch?.(patch.uriMatch);
+  chrome.runtime.sendMessage({ wardenSettings: true }).catch(() => {});
+}
+/** A sub-page of Settings: back arrow and title on top, the bottom tabs stay. */
+const subPage = (name, back, ...body) => renderTabbed(
+  h('header', { className: 'head' }, h('div', { className: 'titlebar sub' }, iconBtn('back', 'Back', 'back', back), h('h1', {}, name))),
+  h('main', { className: 'scroll' }, ...body, h('p', { id: 'status', className: 'err' })), tabs('Settings'));
+const sgTitle = (text) => h('h3', { className: 'sgtitle' }, text);
+/** A switch row; sub rows are indented under the one before. Returns the row, with .input. */
+function toggle(label, sub, on, change, extra = {}) {
+  const input = h('input', { type: 'checkbox', checked: !!on, onchange: () => change(input.checked, input) });
+  const row = h('label', { className: `setting${extra.indent ? ' indent' : ''}` }, h('span', { className: 'stext' }, h('b', {}, label), sub && h('small', {}, sub)), input);
+  row.input = input;
+  return row;
+}
+function choice(label, sub, value, options, change) {
+  const sel = h('select', { 'aria-label': label, onchange: () => change(sel.value) }, ...options.map(([v, text]) => h('option', { value: String(v), selected: String(v) === String(value) }, text)));
+  const row = h('div', { className: 'setting choice' }, h('span', { className: 'stext' }, h('b', {}, label), sub && h('small', {}, sub)), sel);
+  row.select = sel;
+  return row;
+}
+const openBrowserPage = (url) => { chrome.tabs.create({ url }).catch(() => {}); window.close(); };
+
+async function autofillView() {
+  const P = await import('./prefs.js');
+  const s = P.withDefaults(st.settings);
+  const set = (k) => (v) => saveSettings({ [k]: v });
+  // Make Warden the default: turns off the browser's own password, address and card filling (the privacy permission is
+  // asked for the first time). Off again hands those settings back to the browser.
+  const privacyOn = async () => {
+    if (!chrome.privacy?.services?.passwordSavingEnabled) return false;
+    const r = await chrome.privacy.services.passwordSavingEnabled.get({}).catch(() => null);
+    return r?.levelOfControl === 'controlled_by_this_extension' && r.value === false;
+  };
+  const SERVICES = ['passwordSavingEnabled', 'autofillAddressEnabled', 'autofillCreditCardEnabled'];
+  const def = toggle('Make Warden your default password manager', 'Turns off the browser\'s own password, address and card filling so the two don\'t both pop up.', await privacyOn().catch(() => false), async (on, input) => {
+    try {
+      if (on) {
+        if (!(await chrome.permissions.request({ permissions: ['privacy'] }))) { input.checked = false; return status('Warden needs that permission to change the browser\'s setting'); }
+        for (const k of SERVICES) await chrome.privacy.services[k]?.set({ value: false });
+        const r = await chrome.privacy.services.passwordSavingEnabled.get({});
+        if (r.levelOfControl !== 'controlled_by_this_extension') { input.checked = false; return status('Another extension or a policy controls this browser setting'); }
+        status('The browser\'s own autofill is off');
+      } else {
+        for (const k of SERVICES) await chrome.privacy?.services?.[k]?.clear({});
+        status('The browser\'s own autofill settings are back');
+      }
+    } catch (e) { input.checked = !on; status(e.message); }
+  });
+  def.querySelector?.('.stext')?.append(h('button', { type: 'button', className: 'link', onclick: (e) => { e.preventDefault(); openBrowserPage('chrome://settings/autofill'); } }, 'Manage browser settings'));
+  const sub = [
+    toggle('Display identities as suggestions', '', s.menuIdentities, set('menuIdentities'), { indent: true }),
+    toggle('Display cards as suggestions', '', s.menuCards, set('menuCards'), { indent: true }),
+    toggle('Display suggestions only when a field is clicked', 'Not as soon as the field gets focus', s.menuOnClick, set('menuOnClick'), { indent: true }),
+  ];
+  const paintSub = (on) => sub.forEach((r) => { r.input.disabled = !on; r.className = `setting indent${on ? '' : ' off'}`; });
+  const inline = toggle('Show autofill suggestions on form fields', 'A menu of your logins under login fields, and of cards and identities under card and address fields', s.inlineMenu, (on) => { paintSub(on); set('inlineMenu')(on); });
+  paintSub(s.inlineMenu);
+
+  const shortcut = (await chrome.commands?.getAll?.().catch(() => []) || []).find((c) => c.name === 'autofill')?.shortcut;
+  const loadDefault = choice('Default autofill setting for login items', 'Logins can turn page-load filling on or off for themselves in other Bitwarden apps; this is for the rest.', s.autoloadDefault ? 'on' : 'off',
+    [['on', 'Autofill on page load'], ['off', 'Do not autofill on page load']], (v) => set('autoloadDefault')(v === 'on'));
+  const paintLoad = (on) => { loadDefault.select.disabled = !on; loadDefault.className = `setting choice${on ? '' : ' off'}`; };
+  paintLoad(s.autoload);
+
+  subPage('Autofill', settingsView,
+    sgTitle('Autofill suggestions'),
+    h('div', { className: 'sgroup' }, def, inline, ...sub,
+      toggle('Always show cards as Autofill suggestions on Vault view', '', s.vaultCards, set('vaultCards')),
+      toggle('Always show identities as Autofill suggestions on Vault view', '', s.vaultIdentities, set('vaultIdentities'))),
+    sgTitle('Autofill shortcut'),
+    h('button', { type: 'button', className: 'shortcut', onclick: () => openBrowserPage('chrome://extensions/shortcuts') },
+      h('span', { className: 'stext' }, h('b', {}, 'Manage shortcuts'),
+        h('small', {}, shortcut ? `Fill the top login with ${shortcut}. Change it in the browser's settings.` : 'The autofill login shortcut is not set. Change this in the browser\'s settings.')),
+      shortcut ? h('kbd', {}, shortcut) : '', icon('open')),
+    sgTitle('Autofill on page load'),
+    h('div', { className: 'sgroup' },
+      h('p', { className: 'snote' }, 'If a login form is found, fill it as the page loads (https pages only, never logins that ask for the master password again). ', h('b', {}, 'Warning: '),
+        'a compromised or untrusted website can misuse autofill on page load.'),
+      toggle('Autofill on page load', '', s.autoload, (on) => { paintLoad(on); set('autoload')(on); }),
+      loadDefault),
+    sgTitle('Additional options'),
+    h('div', { className: 'sgroup' },
+      toggle('Show context menu options', 'Generate a password from a field\'s right-click menu; open or lock Warden from the toolbar button\'s', s.contextMenu, set('contextMenu')),
+      toggle('Copy verification code automatically', 'After filling a login that has 2-step codes', s.copyTotp, set('copyTotp')),
+      choice('Clear clipboard', 'Automatically clear copied values from your clipboard.', st.settings?.clipSeconds ?? 30,
+        [[0, 'Never'], [10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], (v) => set('clipSeconds')(Number(v))),
+      choice('Default URI match detection', 'How Warden matches a login\'s website to the page, for websites without their own setting.', s.uriMatch, P.MATCHES, (v) => set('uriMatch')(Number(v)))),
+    h('div', { className: 'sgroup' }, h('button', { type: 'button', className: 'setting', onclick: () => blockedView() },
+      h('span', { className: 'stext' }, h('b', {}, 'Blocked domains'), h('small', {}, s.blocked.length ? `${s.blocked.length} blocked` : 'No suggestions, page-load filling or save offers on these sites')), h('span', { className: 'chev' }, '›'))));
+}
+
+/** A list of sites with Remove on each and a box to add one. */
+async function domainsView(name, intro, list, save, back) {
+  const P = await import('./prefs.js');
+  const box = h('input', { type: 'text', placeholder: 'example.com', 'aria-label': 'Website', inputMode: 'url' });
+  const add = async (e) => {
+    e?.preventDefault();
+    const host = P.cleanHost(box.value);
+    if (!host) return status('Enter a website, like example.com');
+    if (!list.includes(host)) { list = [...list, host].sort(); await save(list); }
+    box.value = '';
+    draw();
+  };
+  const rows = h('div', { className: 'sgroup' });
+  const draw = () => {
+    rows.replaceChildren(...(list.length ? list.map((d) => h('div', { className: 'setting' }, h('span', { className: 'sicon' }, icon('globe')), h('span', { className: 'stext' }, h('b', {}, d)),
+      h('button', { type: 'button', className: 'quiet', title: `Remove ${d}`, onclick: async () => { list = list.filter((x) => x !== d); await save(list); draw(); } }, 'Remove')))
+      : [h('p', { className: 'snote' }, 'None yet.')]));
+  };
+  draw();
+  subPage(name, back, h('p', { className: 'context' }, intro), rows,
+    h('form', { className: 'addsite', onsubmit: add }, box, h('button', { type: 'submit', className: 'primary' }, icon('plus'), 'Add')));
+  box.focus();
+}
+const blockedView = () => domainsView('Blocked domains', 'Warden won\'t show suggestions, fill on page load or offer to save logins on these sites or their subdomains. The popup and the shortcut still fill.',
+  [...(st.settings?.blocked || [])], (list) => saveSettings({ blocked: list }), autofillView);
+const excludedView = () => domainsView('Excluded domains', 'Warden won\'t ask to save logins on these sites or their subdomains. Never for this site in the save bar adds one here.',
+  [...(st.neverSave || [])], async (list) => { st.neverSave = list; await local.set({ neverSave: list }); }, notifyView);
+
+async function notifyView() {
+  const P = await import('./prefs.js');
+  const s = P.withDefaults(st.settings);
+  const set = (k) => (v) => saveSettings({ [k]: v });
+  const excluded = (st.neverSave || []).length;
+  subPage('Notifications', settingsView,
+    sgTitle('Save to vault options'),
+    h('div', { className: 'sgroup' },
+      toggle('Ask to save and use passkeys', 'Off: the browser\'s own passkey prompt answers sites instead', s.askPasskeys, set('askPasskeys')),
+      toggle('Ask to add login', 'After you sign in with a login Warden doesn\'t have', s.askAdd, set('askAdd')),
+      toggle('Ask to update existing login', 'After you sign in with a changed password', s.askUpdate, set('askUpdate'))),
+    h('div', { className: 'sgroup' }, h('button', { type: 'button', className: 'setting', onclick: () => excludedView() },
+      h('span', { className: 'stext' }, h('b', {}, 'Excluded domains'), h('small', {}, excluded ? `${excluded} excluded` : 'Never asked to save logins on these sites')), h('span', { className: 'chev' }, '›'))));
 }
 
 // Cards and identities from the full vault's copy (decrypted here, only while open), filled into the page's form.

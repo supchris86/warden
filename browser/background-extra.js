@@ -46,7 +46,9 @@ async function clearIfSame() {
 
 // --- locking --------------------------------------------------------------------------------------------------------------------
 
-async function lockAll() {
+// timedOut: by the session timeout, which may be set to log out instead (Settings > Account security).
+async function lockAll(timedOut) {
+  if (timedOut && (await settings()).timeoutAction === 'logout') for (const a of await V.accounts()) await V.logOut(a).catch(() => {});
   await V.lockAll();
   C.notifications?.clear?.('warden-approval');
 }
@@ -54,12 +56,17 @@ async function configureIdle() {
   if (!C.idle) return;
   const { autoLock } = await settings();
   const minutes = Number(autoLock);
-  C.idle.setDetectionInterval(minutes > 0 ? Math.max(60, minutes * 60) : 15 * 60);
+  C.idle.setDetectionInterval(minutes > 0 ? Math.min(14400, Math.max(60, minutes * 60)) : 15 * 60); // Chrome's range: 15 s to 4 h
 }
 C.idle?.onStateChanged.addListener(async (state) => {
   const { autoLock } = await settings();
   if (autoLock === 'restart') return;
-  if (state === 'locked' || (state === 'idle' && Number(autoLock) > 0)) await lockAll();
+  if (state === 'locked' || (state === 'idle' && Number(autoLock) > 0)) await lockAll(true);
+});
+// "On browser restart" with Log out: the vaults are signed out when the browser starts again (Never lock keeps them).
+C.runtime.onStartup?.addListener(async () => {
+  const s = await settings(), { neverLock } = await local.get('neverLock');
+  if (s.timeoutAction === 'logout' && s.autoLock === 'restart' && !neverLock) for (const a of await V.accounts()) await V.logOut(a).catch(() => {});
 });
 
 // --- the minute tick: approvals, breach alerts, backups (only while a vault is open) ----------------------------------------------
@@ -120,9 +127,11 @@ C.alarms?.create('warden-tick', { periodInMinutes: 1 });
 // --- right-click menu and shortcuts -------------------------------------------------------------------------------------------------
 
 const newPassword = async () => T.password((await local.get('gen')).gen?.pw || undefined);
-function menus() {
+async function menus() {
   if (!C.contextMenus) return;
+  const { contextMenu = true } = await settings(); // Settings > Autofill > Show context menu options
   C.contextMenus.removeAll(() => {
+    if (!contextMenu) return;
     C.contextMenus.create({ id: 'warden-generate', title: 'Generate a password here', contexts: ['editable'] });
     C.contextMenus.create({ id: 'warden-open', title: 'Open the Warden vault', contexts: ['action'] });
     C.contextMenus.create({ id: 'warden-lock', title: 'Lock Warden', contexts: ['action'] });
@@ -162,7 +171,7 @@ C.commands?.onCommand.addListener(async (command) => {
 C.runtime.onMessage.addListener((m, sender) => {
   if (sender.id !== C.runtime.id) return;
   if (m?.wardenClip) scheduleClear().catch(() => {});
-  if (m?.wardenSettings) configureIdle().catch(() => {});
+  if (m?.wardenSettings) { configureIdle().catch(() => {}); menus().catch(() => {}); }
   if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');
 });
 configureIdle().catch(() => {});

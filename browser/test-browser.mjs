@@ -142,6 +142,17 @@ async function vaultServer(q, r) {
   const sendId = path.match(/^\/api\/sends\/([\w-]+)$/)?.[1];
   if (sendId && q.method === 'DELETE') return user.sends.delete(sendId), send(200);
   if (path === '/api/auth-requests') return send(200, { data: user.authRequests || [] });
+  // Settings > Account security: devices and the master password
+  if (path === '/api/devices') return send(200, { data: [{ id: 'd1', name: 'chrome', type: 2, identifier: server.deviceId, creationDate: '2026-11-02T10:00:00Z' },
+    { id: 'd2', name: 'Pixel 9', type: 0, identifier: 'phone', creationDate: '2026-10-01T10:00:00Z' }].filter((d) => !(user.removed || []).includes(d.id)) });
+  const deviceId = path.match(/^\/api\/devices\/([\w-]+)\/deactivate$/)?.[1];
+  if (deviceId) return (user.removed ||= []).push(deviceId), send(200);
+  if (path === '/api/accounts/password') {
+    const j = JSON.parse(text);
+    if (j.masterPasswordHash !== user.hash) return send(400, { message: 'Invalid password.' });
+    Object.assign(user, { hash: j.newMasterPasswordHash, protectedKey: j.key, hint: j.masterPasswordHint });
+    return send(200);
+  }
   if (path === '/api/ciphers/import') {
     const j = JSON.parse(text), made = [];
     for (const f of j.folders) if (!f.id) { f.id = crypto.randomUUID(); user.folders.set(f.id, { id: f.id, name: f.name, revisionDate: revision() }); }
@@ -225,6 +236,7 @@ const FILL = [
 const APPS = ['login', 'username step', 'password step', 'shown', 'registration', 'six digits']; // also without a <form>
 
 const PAGES = {
+  '/checkout': `<form><input id=ccname autocomplete=cc-name><input id=ccnum autocomplete=cc-number><input id=cvc autocomplete=cc-csc><input id=street autocomplete=address-line1></form>`,
   '/login': `<form method=post action=/welcome><input name=search type=search><input id=user name=username><input id=pw type=password name=password><button id=go>Sign in</button></form>`,
   '/welcome': `<h1>Welcome</h1><button id=any>Anything</button>`,
   '/plain': `<h1>Nothing to fill</h1><button id=any>Anything</button>`,
@@ -532,6 +544,12 @@ const menuOf = async (page, selector) => { await page.click(selector); await unt
 const clickInMenu = async (page, row = 0) => page.click(null, await page.eval((r) => { const x = document.querySelector('bwlite-menu').getBoundingClientRect(); return [x.left + 30, x.top + 20 + r * 45]; }, row));
 const bar = (page) => until('the save bar', () => has(page, 'bwlite-save'));
 const reviewSave = (page) => nextWindow('#save=', async () => page.click(null, await page.eval(() => { const r = document.querySelector('bwlite-save').getBoundingClientRect(); return [r.left + 50, r.bottom - 25]; })));
+// A row of the popup's Settings pages, by its title.
+const settingRow = (page, title) => until(`the ${title} row`, () => page.eval((t) => { const b = [...document.querySelectorAll('button.setting')].find((x) => x.querySelector('b')?.textContent === t); b?.click(); return !!b; }, title));
+const pick = (page, selector, v) => page.eval((s, x) => { const e = document.querySelector(s); e.value = x; e.dispatchEvent(new Event('change')); }, selector, v);
+const neverLock = async (page, on) => { await button(page, 'Settings'); await settingRow(page, 'Account security'); await until('the timeout', () => has(page, '#timeout')); await pick(page, '#timeout', on ? 'never' : 'restart'); };
+const switchRow = (page, title) => page.eval((t) => { const l = [...document.querySelectorAll('label.setting')].find((x) => x.querySelector('b')?.textContent === t); if (!l) throw new Error(`no switch ${t}`); l.querySelector('input').click(); }, title);
+const settingsOf = async (page) => (await storage(page, 'local')).settings || {};
 const storage = (page, area) => page.eval((a) => chrome.storage[a].get(null), area);
 const submitLogin = async (page, username, password) => {
   for (const [s, v] of [['#user', username], ['#pw', password]]) if (v != null) { await page.click(s); await page.type(v); }
@@ -2843,11 +2861,10 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   assert.ok(!server.log.slice(asked).includes('POST /api/ciphers'));
   // the window opened before that no longer shows the old list, and keeps the new key, not its old one
   await until('the old list to go', async () => !(await text(q)).includes('UPGRADED') && !(await text(q)).includes('Upgraded'));
-  await button(q, 'Settings'); // Never lock is on the Settings tab
-  await q.eval(() => document.getElementById('never-lock').click());
+  await neverLock(q, true); // Settings > Account security > Timeout: Never
   await until('the kept key', async () => (await stored()).persistKey);
   assert.equal((await stored()).persistKey, bw.b64(next.key));
-  await q.eval(() => document.getElementById('never-lock').click());
+  await neverLock(q, false);
   await until('no kept key', async () => !(await stored()).persistKey);
   await q.close();
   server.fail = null;
@@ -3151,7 +3168,7 @@ test('lock closes everything; one password opens the vaults it fits', async () =
 
 test('Never lock survives a browser restart; without it the vaults are locked', async () => {
   let p = await popupTab();
-  await button(p, 'Settings'); await p.eval(() => document.getElementById('never-lock').click());
+  await neverLock(p, true);
   await until('the kept keys', async () => (await storage(p, 'local')).accounts.every((a) => a.persistKey));
   await sleep(500);
   await b.quit();
@@ -3161,7 +3178,7 @@ test('Never lock survives a browser restart; without it the vaults are locked', 
   await s.close();
   p = await popupTab();
   await shows(p, 'logins');
-  await button(p, 'Settings'); await p.eval(() => document.getElementById('never-lock').click());
+  await neverLock(p, false);
   await until('the keys to go', async () => (await storage(p, 'local')).accounts.every((a) => !a.persistKey));
   await sleep(500);
   await b.quit();
@@ -3342,6 +3359,124 @@ test('popup: the Type filter shows cards, identities, notes and SSH keys, with c
   await p.close();
 });
 
+test('settings: Autofill (card menu, blocked domains, switches), Notifications and Account security', async () => {
+  const p = await popupTab();
+  await sync(p); // cards come from the whole (encrypted) copy
+  await button(p, 'Settings');
+  await settingRow(p, 'Autofill');
+  await shows(p, 'Autofill suggestions');
+  await shows(p, 'Manage shortcuts');
+  await shows(p, 'Default URI match detection');
+  // the menu under card fields, filled from a card
+  let s = await visit(url('shop', '/checkout'));
+  await menuOf(s, '#ccnum');
+  await clickInMenu(s, (await s.eval(() => 0)));
+  await until('the card filled', async () => (await value(s, '#ccnum')) === '4111111111111111' || (await value(s, '#ccnum')) === '378282246310005');
+  await s.close();
+  // switched off: no menu
+  await switchRow(p, 'Display cards as suggestions');
+  await until('saved', async () => (await settingsOf(p)).menuCards === false);
+  s = await visit(url('shop', '/checkout'));
+  await s.click('#ccnum'); await sleep(700);
+  assert.ok(!(await has(s, 'bwlite-menu')), 'no card menu when switched off');
+  await s.close();
+  await switchRow(p, 'Display cards as suggestions');
+  await until('saved', async () => (await settingsOf(p)).menuCards === true);
+  // a blocked domain gets no menu
+  await settingRow(p, 'Blocked domains');
+  await p.eval(() => { const i = document.querySelector('form.addsite input'); i.value = 'https://shop.example/anything'; document.querySelector('form.addsite').requestSubmit(); });
+  await until('blocked', async () => (await settingsOf(p)).blocked?.includes('shop.example'));
+  await shows(p, 'shop.example');
+  s = await visit(url('shop', '/checkout'));
+  await s.click('#ccnum'); await sleep(700);
+  assert.ok(!(await has(s, 'bwlite-menu')), 'no menu on a blocked site');
+  await s.close();
+  await button(p, 'Remove');
+  await until('unblocked', async () => !(await settingsOf(p)).blocked?.length);
+  // other switches and choices land in settings
+  await button(p, 'back'); await shows(p, 'Additional options');
+  await pick(p, 'select[aria-label="Default URI match detection"]', '1');
+  await switchRow(p, 'Copy verification code automatically');
+  await until('saved', async () => { const x = await settingsOf(p); return x.uriMatch === 1 && x.copyTotp === false; });
+  await pick(p, 'select[aria-label="Default URI match detection"]', '0');
+  await switchRow(p, 'Copy verification code automatically');
+  // Notifications
+  await button(p, 'back');
+  await settingRow(p, 'Notifications');
+  await shows(p, 'Save to vault options');
+  await switchRow(p, 'Ask to add login');
+  await until('saved', async () => (await settingsOf(p)).askAdd === false);
+  await switchRow(p, 'Ask to add login');
+  await until('saved', async () => (await settingsOf(p)).askAdd === true);
+  await settingRow(p, 'Excluded domains');
+  await shows(p, 'won\'t ask to save');
+  // Account security
+  await button(p, 'back'); await button(p, 'back');
+  await settingRow(p, 'Account security');
+  await shows(p, 'Session timeout');
+  const l = await storage(p, 'local'), acc = l.accounts.find((x) => x.email === ben.email);
+  server.deviceId = l.deviceId;
+  await pick(p, '#timeout', 'custom');
+  await until('custom timeout', async () => (await settingsOf(p)).autoLock === '20');
+  await pick(p, '#timeout', 'restart');
+  await pick(p, '#timeout-action', 'logout');
+  await until('saved', async () => (await settingsOf(p)).timeoutAction === 'logout');
+  await pick(p, '#timeout-action', 'lock');
+  await until('saved', async () => (await settingsOf(p)).timeoutAction === 'lock');
+  // pick ben's vault where there are several
+  if (await has(p, 'select[aria-label="Vault"]')) { await pick(p, 'select[aria-label="Vault"]', acc.id); await until('ben picked', () => p.eval(() => !!document.getElementById('timeout'))); await sleep(300); }
+  await switchRow(p, 'Unlock with PIN');
+  await p.eval(() => { const [a, b2] = document.querySelectorAll('form.pinform input'); a.value = '24680'; b2.value = '24680'; document.querySelector('form.pinform').requestSubmit(); });
+  await until('a PIN stored', async () => !!(await storage(p, 'local'))[`${acc.id}:pin`]);
+  await switchRow(p, 'Unlock with PIN');
+  await until('the PIN removed', async () => !(await storage(p, 'local'))[`${acc.id}:pin`]);
+  await settingRow(p, 'Devices');
+  await shows(p, 'This device'); await shows(p, 'Pixel 9');
+  await button(p, 'Remove');
+  await until('the phone removed', async () => (ben.removed || []).includes('d2'));
+  await button(p, 'back');
+  await settingRow(p, 'Fingerprint phrase');
+  await until('the phrase', () => p.eval(() => document.querySelectorAll('.phrase span').length === 5));
+  await button(p, 'back');
+  // the master password: changed on the server, logged in again with it; then put back for the tests after this one
+  const was = { hash: ben.hash, protectedKey: ben.protectedKey };
+  await settingRow(p, 'Change master password');
+  await shows(p, 'Active sessions on other devices');
+  await p.eval(() => { const [c, n, a2, hint] = document.querySelectorAll('form.pwform input:not([type=checkbox])'); c.value = 'master one'; n.value = 'a brand new master 2026'; a2.value = 'a brand new master 2026'; hint.value = 'new'; document.querySelector('form.pwform input[type=checkbox]').checked = false; document.querySelector('form.pwform').requestSubmit(); });
+  await until('changed', async () => { const t = await p.eval(() => document.getElementById('status')?.textContent); if (!/changed/.test(t)) throw new Error(`status: ${t}`); return true; }, 30e3);
+  assert.notEqual(ben.hash, was.hash);
+  assert.equal(ben.hint, 'new');
+  const after = (await storage(p, 'local')).accounts.find((x) => x.email === ben.email);
+  assert.equal(after.protectedKey, ben.protectedKey, 'this browser logged in again with the new password');
+  Object.assign(ben, was);
+  await p.eval(async ([id, key]) => { const { accounts } = await chrome.storage.local.get('accounts'); await chrome.storage.local.set({ accounts: accounts.map((x) => (x.id === id ? { ...x, protectedKey: key } : x)) }); }, [acc.id, was.protectedKey]);
+  await p.close();
+});
+
+test('settings: autofill on page load, and no save offer with Ask to add login off', async () => {
+  await addCipher(ben, { name: 'Auto', username: 'auto-user', password: 'pw-auto', uris: ['https://auto.example'] });
+  const p = await popupTab();
+  await sync(p);
+  const set = (patch) => p.eval(async (x) => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: { ...settings, ...x } }); }, patch);
+  let s = await visit(url('auto'));
+  await sleep(800);
+  assert.equal(await value(s, '#pw'), '', 'nothing filled while page-load filling is off');
+  await s.close();
+  await set({ autoload: true });
+  s = await visit(url('auto'));
+  await until('filled on load', async () => (await value(s, '#pw')) === 'pw-auto' && (await value(s, '#user')) === 'auto-user');
+  await s.close();
+  await set({ autoload: false, askAdd: false });
+  s = await visit(url('newsite'));
+  await submitLogin(s, 'someone', 'pw-new-one');
+  await waitAt(s, '/welcome');
+  await sleep(1000);
+  assert.ok(!(await has(s, 'bwlite-save')), 'no save offer');
+  await s.close();
+  await set({ askAdd: true });
+  await p.close();
+});
+
 test('vault tab: archive, trash, restore, favorites and folders', async () => {
   const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
   const p = await appTab();
@@ -3471,6 +3606,12 @@ if (process.env.SHOTS) test('screenshots', async () => {
       await p.shot(`${D}/popup-cards.png`);
       await p.eval(() => document.querySelector('button.typeclear').click());
       await button(p, 'Settings'); await sleep(300); await p.shot(`${D}/popup-settings.png`);
+      for (const [row, file] of [['Autofill', 'autofill'], ['Notifications', 'notifications'], ['Account security', 'security']]) {
+        await settingRow(p, row); await sleep(500); await p.shot(`${D}/popup-${file}.png`);
+        await p.eval(() => { const m = document.querySelector('main.scroll'); m.scrollTop = m.scrollHeight; }); await sleep(300); await p.shot(`${D}/popup-${file}-end.png`);
+        if (file === 'security') { await settingRow(p, 'Change master password'); await sleep(400); await p.shot(`${D}/popup-password.png`); await button(p, 'back'); await sleep(300); }
+        await button(p, 'back'); await sleep(200);
+      }
       await button(p, 'Generator'); await sleep(400); await p.shot(`${D}/popup-generator.png`);
       await button(p, 'Vault');
     }
@@ -3537,7 +3678,7 @@ const profile = await mkdtemp(join(dir, 'profile-'));
 b = await launch(bin, profile);
 for (const { name, fn, only, part: of } of tests) {
   const setup = /^log in|^add a second/.test(name); // everything after needs the vaults
-  if ((only && only !== b.name) || (of !== process.env.PART && !setup) || (process.env.ONLY && !name.includes(process.env.ONLY) && !setup)) continue;
+  if ((only && only !== b.name) || (of !== process.env.PART && !setup) || (process.env.ONLY && !process.env.ONLY.split('|').some((o) => name.includes(o)) && !setup)) continue;
   const t0 = Date.now();
   try {
     await fn();

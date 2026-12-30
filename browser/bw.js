@@ -273,7 +273,7 @@ export async function decryptVault(sync, userKey, prev) {
         [c.name, c.notes, l.username, l.password, l.totp, ...(l.uris || []).map((u) => u.uri)].map((x) => decStr(x, key)));
       const passkeys = l.fido2Credentials?.length ? await Promise.all(l.fido2Credentials.map(async (f) =>
         Object.fromEntries(await Promise.all(PASSKEY_FIELDS.map(async (k) => [k, await decStr(f[k], key)]))))) : undefined;
-      return { ...common, name, notes, username, password, totp, uris, m: rules(l.uris), passkeys };
+      return { ...common, name, notes, username, password, totp, uris, m: rules(l.uris), passkeys, ...(typeof l.autofillOnPageLoad === 'boolean' && { autoload: l.autofillOnPageLoad }) };
     } catch (e) {
       console.warn('Skipping undecryptable item', c.id, e);
     }
@@ -477,6 +477,9 @@ export function equivalents(groups) {
 
 // Per saved URI, its match type as in Bitwarden: null/0 base domain (or an equivalent one), 1 host (with port),
 // 2 starts with, 3 exact, 4 regular expression, 5 never.
+// What a URI without its own match type uses: Settings > Autofill > Default URI match detection.
+let defaultMatch = 0;
+export const setDefaultMatch = (n) => { defaultMatch = [0, 1, 2, 3, 4, 5].includes(Number(n)) ? Number(n) : 0; };
 export function matches(item, url, equiv) {
   if (!item || !Array.isArray(item.uris)) return false;
   let page;
@@ -484,7 +487,7 @@ export function matches(item, url, equiv) {
   const site = baseDomain(page.hostname);
   return item.uris.some((u, n) => {
     try {
-      switch (item.m?.[n] ?? 0) {
+      switch (item.m?.[n] ?? defaultMatch) {
         case 0: { const d = domainOf(u); return !!d && (d === site || !!equiv?.get(site)?.has(d)); }
         case 1: return toURL(u).host === page.host;
         case 2: return url.startsWith(u);

@@ -167,6 +167,14 @@ export async function exposed(items, progress = () => {}) {
   }
   return out;
 }
+/** How many breaches one password is in (k-anonymity: 5 characters of its SHA-1 hash leave the computer); 0 offline. */
+export async function pwnedCount(password, base = 'https://api.pwnedpasswords.com') {
+  const hash = await sha1hex(password);
+  const r = await fetch(`${base}/range/${hash.slice(0, 5)}`, { headers: { 'Add-Padding': 'true' }, cache: 'no-store', signal: AbortSignal.timeout(10e3) }).catch(() => null);
+  if (!r?.ok) return 0;
+  const line = (await r.text()).split('\n').find((l) => l.toUpperCase().startsWith(hash.slice(5)));
+  return line ? parseInt(line.split(':')[1], 10) || 0 : 0;
+}
 export function isInsecure(uri) {
   if (!/^http:\/\//i.test(uri.trim())) return false;
   let host;

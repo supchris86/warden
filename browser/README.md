@@ -50,6 +50,29 @@ and **All items**, one card per login with its website's icon, **Fill**, open, c
 Fill & save, note). Tabs along the bottom: **Vault**, **Generator** (a quick password generator), **Send** (opens Send in the
 vault tab) and **Settings** (your vaults, Never lock, appearance, lock, Cards & addresses, the full vault's settings).
 
+**Settings** has the same pages as Bitwarden's, in Warden's look:
+
+- **Account security**: unlock with Windows Hello (and whether to ask for it straight away) or a PIN; the session timeout
+  (1 minute to 4 hours idle, on system lock, on browser restart, never, or custom) and what it does (lock, or log out:
+  the vault is removed from this browser, unless it has changes still waiting to sync); the devices signed in to the
+  account (remove one, where your server supports it); the fingerprint phrase; two-step login (in your web vault); and
+  **Change master password** (your vault key stays the same; this browser logs in again with the new password).
+- **Autofill**: make Warden the browser's password manager (turns off Brave's own password, address and card filling,
+  after asking for the permission); the menu under login fields and now under card and address fields (cards and
+  identities fill the whole form, also across a checkout's frames), or only when a field is clicked; cards and
+  identities among the popup's Autofill suggestions; the autofill shortcut; autofill on page load (off by default,
+  https only, never logins that re-prompt; logins keep their own choice from other Bitwarden apps); the right-click
+  menu; copying the 2-step code after a fill; clearing the clipboard; the default URI match detection; and blocked
+  domains (no menu, page-load filling or save offers there).
+- **Notifications**: ask to save and use passkeys (off hands sites to the browser's own passkey prompt), ask to add
+  logins, ask to update logins, and excluded domains (never asked to save).
+
+<p>
+  <img src="screenshots/popup-security.png" width="260" alt="Settings, Account security">
+  <img src="screenshots/popup-autofill.png" width="260" alt="Settings, Autofill">
+  <img src="screenshots/popup-notifications.png" width="260" alt="Settings, Notifications">
+</p>
+
 **Type** under the search box picks what the list shows: Logins, Cards, Identities, Secure notes or SSH keys, each with
 its count. Cards and identities fill forms on the page; every type has its own copy menu (card number, security code,
 expiry; name, email, phone, address; the note; public key, fingerprint, private key) and opens in the full vault from
@@ -220,6 +243,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.4.0 | Settings pages like Bitwarden's: **Account security** (Windows Hello and PIN, session timeout and timeout action, devices, fingerprint phrase, two-step login, change master password), **Autofill** (default password manager, suggestions under card and address fields, shortcut, autofill on page load, context menu, copy 2-step code, clear clipboard, default URI match, blocked domains) and **Notifications** (passkeys, add and update logins, excluded domains) |
 | 0.3.2 | Sign-in starts on **self-hosted** with the server address box showing; bitwarden.com and bitwarden.eu are in the Accessing: menu |
 | 0.3.1 | **Type** filter on the popup's Vault screen: Logins, Cards, Identities, Secure notes and SSH keys with counts, a copy menu for each type, fill for cards and identities |
 | 0.3.0 | The popup's Vault screen redesigned: large title with Add, full vault, Lock and your account; search with Sync; Autofill suggestions and All items as cards with website icons and copy and more menus; Vault, Generator, Send and Settings tabs |

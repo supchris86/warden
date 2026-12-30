@@ -67,6 +67,50 @@ export async function checkPassword(a, password) {
   const now = await keyOf(a);
   return !!k && (!now || bw.b64(k) === bw.b64(now));
 }
+/** Settings > Account security > Timeout action "Log out": the vault is removed from this browser (sign in again to get it
+ * back). A vault with changes still waiting to go to the server is only locked, so nothing is lost. */
+export async function logOut(a) {
+  const p = `${a.id}:`;
+  if (((await local.get(`${p}outbox`))[`${p}outbox`] || []).length) return false;
+  await withStateLock(async () => {
+    const list = await accounts();
+    if (!list.some((x) => x.id === a.id)) return;
+    await local.set({ accounts: list.filter((x) => x.id !== a.id) });
+    const ids = (await local.get(`${p}ids`))[`${p}ids`];
+    await local.remove([`${p}index`, `${p}index2`, `${p}index3`, `${p}index4`, `${p}index5`, `${p}eq`, `${p}ids`, `${p}profile`, `${p}full`, `${p}outbox`, `${p}travel`, `${p}pin`, `${p}bio`, `${p}genhist`,
+      ...(Array.isArray(ids) ? ids : []).map((id) => `${p}c:${id}`)]);
+    await session.remove([`${p}key`, `${p}list`, `${p}writes`]);
+    const { used = {} } = await local.get('used');
+    await local.set({ used: Object.fromEntries(Object.entries(used || {}).filter(([k]) => !k.startsWith(p))) });
+  });
+  return true;
+}
+
+// --- account security: devices and the master password ---------------------------------------------------------------
+
+export const devices = async (a) => ((await bw.api(sess(a), '/devices')).data || []);
+export async function removeDevice(a, id) {
+  try { await bw.api(sess(a), `/devices/${id}/deactivate`, 'POST'); } catch { await bw.api(sess(a), `/devices/${id}`, 'DELETE'); }
+}
+/** Changes the master password: the vault key stays the same, wrapped with the new password's key. The server signs
+ * every device out after it, so this one logs in again with the new password straight away (2-step login remembered
+ * from the last login, when there is one). Returns false when that login needs a code. */
+export async function changePassword(a, userKey, current, next, hint) {
+  if (!(await checkPassword(a, current))) throw new Error('Wrong current master password');
+  const oldKey = await bw.makeMasterKey(current, a.email, a.kdf), newKey = await bw.makeMasterKey(next, a.email, a.kdf);
+  const key = await bw.encrypt(userKey, await bw.stretch(newKey));
+  await bw.api(sess(a), '/accounts/password', 'POST', {
+    masterPasswordHash: await bw.passwordHash(oldKey, current), newMasterPasswordHash: await bw.passwordHash(newKey, next),
+    masterPasswordHint: hint || null, key });
+  await patchAccount(a.id, { protectedKey: key });
+  const { deviceId } = await local.get('deviceId');
+  try {
+    const r = await bw.login(a.server, a.email, next, deviceId, null, a.twoFactorToken);
+    await patchAccount(a.id, { kdf: r.kdf, protectedKey: r.protectedKey, tokens: r.tokens, ...(r.twoFactorToken && { twoFactorToken: r.twoFactorToken }) });
+    return true;
+  } catch { return false; }
+}
+
 export async function lockAll() {
   await withStateLock(async () => {
     const list = await accounts();
