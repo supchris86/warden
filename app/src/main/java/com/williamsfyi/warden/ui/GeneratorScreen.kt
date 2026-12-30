@@ -150,7 +150,7 @@ fun GeneratorScreen(warden: Warden, onBack: () -> Unit, onUse: ((String) -> Unit
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf(0 to "Password", 1 to "Passphrase", 3 to "PIN", 2 to "Username").forEachIndexed { i, (m, label) ->
-                    SegmentedButton(mode == m, { mode = m }, SegmentedButtonDefaults.itemShape(i, 4)) { Text(label, maxLines = 1, fontSize = 13.sp) }
+                    SegmentedButton(mode == m, { mode = m }, SegmentedButtonDefaults.itemShape(i, 4), icon = {}) { Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp) } // no tick: it would cut Passphrase short
                 }
             }
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {

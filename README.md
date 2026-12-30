@@ -339,6 +339,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.14.1 | The generator's tabs fit: Passphrase is no longer cut short |
 | 0.14.0 | Generator laid out like Warden for Brave's: Password, Passphrase, PIN and Username tabs, the result with ↻ and copy, Length typed in (5 to 128), Include A-Z, a-z, 0-9, symbols, minimum numbers and special characters, avoid ambiguous characters, and Generator history on its own screen. Pictures on empty screens (vault, search, Sends, folders, sign-in approvals, history) |
 | 0.13.2 | Works with WM Keyboard's Fill password button (and any keyboard or text box that asks for a fill by hand) |
 | 0.13.1 | Autofill in Chrome and Brave: checks each browser's "Autofill using another service" setting and opens it in one tap |
