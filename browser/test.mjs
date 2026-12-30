@@ -1260,7 +1260,7 @@ const inpageSource = await readFile('./inpage.js', 'utf8');
   let message;
   const ctx = { HTMLInputElement: class {}, addEventListener() {}, setTimeout: (f, ms) => timers.push([f, ms]),
     document: { activeElement: null, createElement: node, documentElement: { append: (n) => shown.push(n) }, addEventListener() {} },
-    chrome: { runtime: { sendMessage: async (m) => { if (!m.wardenFont) dropped.push(m); }, onMessage: { addListener: (f) => (message = f) } } } };
+    chrome: { runtime: { sendMessage: async (m) => { if (!m.wardenFont && !m.wardenRule) dropped.push(m); }, onMessage: { addListener: (f) => (message = f) } } } };
   ctx.window = ctx.top = ctx.globalThis = ctx;
   vm.runInNewContext(inpageSource.replaceAll('window !== top', 'false'), ctx);
   message({ bwliteBar: '0'.repeat(36) });

@@ -73,6 +73,17 @@ vault tab) and **Settings** (your vaults, Never lock, appearance, lock, Cards & 
   <img src="screenshots/popup-notifications.png" width="260" alt="Settings, Notifications">
 </p>
 
+### Fill assist
+
+Some sign-in pages split the login over several steps, rename their fields or put decoy inputs next to the real ones.
+**Fill assist** (Settings > Autofill, on by default) uses rules for those sites, built into Warden (`rules.js`): which
+field is the username, which the password and which the 2-step code, for Google, Microsoft, Apple, Amazon, GitHub,
+Yahoo, PayPal, Facebook, Instagram, X, LinkedIn, Netflix, Discord, Reddit, eBay, Atlassian, Salesforce and Dropbox. On a
+site's 2-step page the code field gets the menu too, and fills the login's current code. Nothing is collected or sent
+anywhere; where a rule's fields aren't on the page, Warden's usual detection decides.
+
+<img src="screenshots/popup-assist.png" width="260" alt="About fill assist">
+
 **Type** under the search box picks what the list shows: Logins, Cards, Identities, Secure notes or SSH keys, each with
 its count. Cards and identities fill forms on the page; every type has its own copy menu (card number, security code,
 expiry; name, email, phone, address; the note; public key, fingerprint, private key) and opens in the full vault from
@@ -243,6 +254,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.4.1 | **Fill assist**: built-in rules for sign-in pages (Google, Microsoft, Apple, Amazon, GitHub and more), including their 2-step code fields |
 | 0.4.0 | Settings pages like Bitwarden's: **Account security** (Windows Hello and PIN, session timeout and timeout action, devices, fingerprint phrase, two-step login, change master password), **Autofill** (default password manager, suggestions under card and address fields, shortcut, autofill on page load, context menu, copy 2-step code, clear clipboard, default URI match, blocked domains) and **Notifications** (passkeys, add and update logins, excluded domains) |
 | 0.3.2 | Sign-in starts on **self-hosted** with the server address box showing; bitwarden.com and bitwarden.eu are in the Accessing: menu |
 | 0.3.1 | **Type** filter on the popup's Vault screen: Logins, Cards, Identities, Secure notes and SSH keys with counts, a copy menu for each type, fill for cards and identities |

@@ -6,6 +6,7 @@ import { fillTab } from './autofill.js';
 import { withStateLock } from './coord.js';
 import * as V from './vault.js';
 import { withDefaults, blockedHost } from './prefs.js';
+import { ruleFor } from './rules.js';
 import { fillForm, valuesOf } from './formfill.js';
 import './background-extra.js';
 
@@ -404,7 +405,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     : m?.wardenAutoload === true && sender.tab ? autoload(sender)
     : (m?.wardenForms === 'card' || m?.wardenForms === 'identity') && sender.tab && http(sender.url) ? formMenu(m.wardenForms, sender)
     : typeof m?.wardenFormFill === 'string' && m.wardenFormFill.length < 200 && sender.tab && http(sender.url) ? formFill(m.wardenFormFill, sender)
-    : typeof m?.bwliteFillKey === 'string' && m.bwliteFillKey.length < 200 && sender.tab && http(sender.url) ? fillFromMenu(m.bwliteFillKey, sender)
+    : typeof m?.bwliteFillKey === 'string' && m.bwliteFillKey.length < 200 && sender.tab && http(sender.url) ? fillFromMenu(m.bwliteFillKey, sender, m.totpField === true)
+    : m?.wardenRule === true && sender.tab && http(sender.url) ? vault().then((v) => (v.settings.fillAssist ? ruleFor(sender.url) : null))
     : m?.bwliteSubmit && sender.tab ? (submitting = submitting.then(() => submitted(sender, m.bwliteSubmit)).catch(() => {})).then(() => null)
     : typeof m?.bwliteSaveDrop === 'string' && sender.tab && sender.frameId === 0 ? (submitting = submitting.then(() => barGone(sender.tab.id, m.bwliteSaveDrop, m.left)).catch(() => {})).then(() => null)
     : requestId(m?.bwliteAbort) && senderOrigin ? abortPasskey(m.bwliteAbort, sender.tab.id).then(() => null)
@@ -439,13 +441,14 @@ async function menu(sender, how) {
   }));
 }
 
-async function fillFromMenu(k, sender) {
+async function fillFromMenu(k, sender, totpField) {
   const v = await vault();
   const item = v.items.find((i) => `${i.a}:${i.id}` === k);
   if (!item || item.reprompt || !http(sender.url) || !bw.matches(item, sender.url, v.equiv.get(item.a))) return null;
   const open = await stillOpen(item);
-  const code = item.totp && v.settings.copyTotp ? (await bw.totp(item.totp).catch(() => null))?.code || null : null;
+  const code = item.totp && (v.settings.copyTotp || totpField) ? (await bw.totp(item.totp).catch(() => null))?.code || null : null;
   if (!await open()) return null;
+  if (totpField) return { code }; // fill assist: the code field of the 2-step page, nothing else
   return { username: item.username, password: item.password, code };
 }
 

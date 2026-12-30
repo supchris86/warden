@@ -1418,6 +1418,14 @@ async function autofillView() {
   const paintLoad = (on) => { loadDefault.select.disabled = !on; loadDefault.className = `setting choice${on ? '' : ' off'}`; };
   paintLoad(s.autoload);
 
+  // Fill assist, with a ? that opens what it is
+  const about = h('div', { className: 'about', hidden: true, role: 'dialog', 'aria-label': 'About fill assist', onclick: (e) => e.stopPropagation() },
+    h('div', { className: 'abouthead' }, h('b', {}, 'About fill assist'), h('button', { type: 'button', className: 'ib', title: 'Close', 'aria-label': 'Close', onclick: (e) => { e.preventDefault(); about.hidden = true; } }, '×')),
+    h('p', {}, 'Fill assist improves autofill on sign-in pages that need it (Google, Microsoft, Apple, Amazon, GitHub and more) with rules for each site built into Warden: which field is the username, which the password and which the 2-step code. Nothing is collected or sent anywhere.'),
+    h('button', { type: 'button', className: 'link', onclick: (e) => { e.preventDefault(); openBrowserPage('https://github.com/supchris86/warden/blob/main/browser/README.md#fill-assist'); } }, 'Learn more ', icon('open')));
+  const assist = toggle('Turn on fill assist', '', s.fillAssist, set('fillAssist'));
+  assist.querySelector?.('.stext b')?.append(h('button', { type: 'button', className: 'help', title: 'About fill assist', 'aria-label': 'About fill assist', onclick: (e) => { e.preventDefault(); e.stopPropagation(); about.hidden = !about.hidden; } }, '?'));
+  if (globalThis.document?.addEventListener) document.addEventListener('click', () => { about.hidden = true; });
   subPage('Autofill', settingsView,
     sgTitle('Autofill suggestions'),
     h('div', { className: 'sgroup' }, def, inline, ...sub,
@@ -1435,7 +1443,7 @@ async function autofillView() {
       toggle('Autofill on page load', '', s.autoload, (on) => { paintLoad(on); set('autoload')(on); }),
       loadDefault),
     sgTitle('Additional options'),
-    h('div', { className: 'sgroup' },
+    h('div', { className: 'sgroup open' }, about, assist,
       toggle('Show context menu options', 'Generate a password from a field\'s right-click menu; open or lock Warden from the toolbar button\'s', s.contextMenu, set('contextMenu')),
       toggle('Copy verification code automatically', 'After filling a login that has 2-step codes', s.copyTotp, set('copyTotp')),
       choice('Clear clipboard', 'Automatically clear copied values from your clipboard.', st.settings?.clipSeconds ?? 30,

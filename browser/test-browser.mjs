@@ -236,6 +236,8 @@ const FILL = [
 const APPS = ['login', 'username step', 'password step', 'shown', 'registration', 'six digits']; // also without a <form>
 
 const PAGES = {
+  '/assist': `<form method=post action=/welcome><input id=who><input id=decoy><input id=secret type=password><button id=go>Go</button></form>`,
+  '/assist-code': `<form method=post action=/welcome><input id=code inputmode=numeric></form>`,
   '/checkout': `<form><input id=ccname autocomplete=cc-name><input id=ccnum autocomplete=cc-number><input id=cvc autocomplete=cc-csc><input id=street autocomplete=address-line1></form>`,
   '/login': `<form method=post action=/welcome><input name=search type=search><input id=user name=username><input id=pw type=password name=password><button id=go>Sign in</button></form>`,
   '/welcome': `<h1>Welcome</h1><button id=any>Anything</button>`,
@@ -548,7 +550,7 @@ const reviewSave = (page) => nextWindow('#save=', async () => page.click(null, a
 const settingRow = (page, title) => until(`the ${title} row`, () => page.eval((t) => { const b = [...document.querySelectorAll('button.setting')].find((x) => x.querySelector('b')?.textContent === t); b?.click(); return !!b; }, title));
 const pick = (page, selector, v) => page.eval((s, x) => { const e = document.querySelector(s); e.value = x; e.dispatchEvent(new Event('change')); }, selector, v);
 const neverLock = async (page, on) => { await button(page, 'Settings'); await settingRow(page, 'Account security'); await until('the timeout', () => has(page, '#timeout')); await pick(page, '#timeout', on ? 'never' : 'restart'); };
-const switchRow = (page, title) => page.eval((t) => { const l = [...document.querySelectorAll('label.setting')].find((x) => x.querySelector('b')?.textContent === t); if (!l) throw new Error(`no switch ${t}`); l.querySelector('input').click(); }, title);
+const switchRow = (page, title) => page.eval((t) => { const l = [...document.querySelectorAll('label.setting')].find((x) => x.querySelector('b')?.firstChild?.textContent === t); if (!l) throw new Error(`no switch ${t}`); l.querySelector('input').click(); }, title);
 const settingsOf = async (page) => (await storage(page, 'local')).settings || {};
 const storage = (page, area) => page.eval((a) => chrome.storage[a].get(null), area);
 const submitLogin = async (page, username, password) => {
@@ -3477,6 +3479,38 @@ test('settings: autofill on page load, and no save offer with Ask to add login o
   await p.close();
 });
 
+test('settings: fill assist uses the site\'s rule for its fields and its 2-step code field', async () => {
+  await addCipher(ben, { name: 'Assisted', username: 'assist-user', password: 'pw-assist', totp: 'JBSWY3DPEHPK3PXP', uris: ['https://assist.example'] });
+  const p = await popupTab();
+  await sync(p);
+  let s = await visit(url('assist', '/assist'));
+  await menuOf(s, '#secret');
+  await clickInMenu(s);
+  await until('filled by the rule', async () => (await value(s, '#secret')) === 'pw-assist' && (await value(s, '#who')) === 'assist-user');
+  assert.equal(await value(s, '#decoy'), '', 'the decoy is left alone');
+  await s.close();
+  s = await visit(url('assist', '/assist-code'));
+  await menuOf(s, '#code');
+  await clickInMenu(s);
+  await until('the code', async () => /^\d{6}$/.test(await value(s, '#code')));
+  await s.close();
+  // off: the usual detection takes the field before the password
+  await button(p, 'Settings'); await settingRow(p, 'Autofill');
+  await until('the help button', () => has(p, 'button.help'));
+  await p.eval(() => document.querySelector('button.help').click());
+  await shows(p, 'About fill assist');
+  await switchRow(p, 'Turn on fill assist');
+  await until('saved', async () => (await settingsOf(p)).fillAssist === false);
+  s = await visit(url('assist', '/assist'));
+  await menuOf(s, '#secret');
+  await clickInMenu(s);
+  await until('filled without the rule', async () => (await value(s, '#decoy')) === 'assist-user');
+  await s.close();
+  await switchRow(p, 'Turn on fill assist');
+  await until('saved', async () => (await settingsOf(p)).fillAssist === true);
+  await p.close();
+});
+
 test('vault tab: archive, trash, restore, favorites and folders', async () => {
   const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
   const p = await appTab();
@@ -3609,6 +3643,7 @@ if (process.env.SHOTS) test('screenshots', async () => {
       for (const [row, file] of [['Autofill', 'autofill'], ['Notifications', 'notifications'], ['Account security', 'security']]) {
         await settingRow(p, row); await sleep(500); await p.shot(`${D}/popup-${file}.png`);
         await p.eval(() => { const m = document.querySelector('main.scroll'); m.scrollTop = m.scrollHeight; }); await sleep(300); await p.shot(`${D}/popup-${file}-end.png`);
+        if (file === 'autofill') { await p.eval(() => { document.querySelector('button.help').scrollIntoView({ block: 'center' }); document.querySelector('button.help').click(); }); await sleep(400); await p.shot(`${D}/popup-assist.png`); await p.eval(() => document.body.click()); }
         if (file === 'security') { await settingRow(p, 'Change master password'); await sleep(400); await p.shot(`${D}/popup-password.png`); await button(p, 'back'); await sleep(300); }
         await button(p, 'back'); await sleep(200);
       }

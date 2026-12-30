@@ -44,7 +44,15 @@ if (!globalThis.bwliteFill) {
   addEventListener('input', (e) => { const i = e.composedPath()[0]; if (e.isTrusted && left.has(i)) (note(i), i.type === 'password' && changed.delete(i)); }, true);
   let sent = ''; // the last password sent from this page
   const fromVault = new Set(), typed = new Set(); // passwords filled in here; those in a password field at a click or submit
+  // Fill assist (Settings > Autofill): the site's own rule from rules.js, asked once; null where there is none or it's off.
+  let rule = null;
+  chrome.runtime.sendMessage({ wardenRule: true }).then((r) => { if (r && typeof r === 'object') rule = r; }).catch(() => {});
+  const ruled = (sel, reading) => { try { return sel ? [...document.querySelectorAll(sel)].find((i) => i instanceof HTMLInputElement && visible(i, reading)) : undefined; } catch { return undefined; } };
   const loginFields = (loose, reading) => {
+    if (rule) {
+      const pw = ruled(rule.password, reading), user = ruled(rule.username, reading);
+      if (pw || user) return { fields: pw ? [pw] : [], user, pw, guess: false };
+    }
     const root = document.activeElement?.closest('form') || document;
     const all = [...root.querySelectorAll('input')].filter((i) => visible(i, reading));
     for (const i of all) if (i.type === 'password') (passwords.set(i, identity(i)), names(i).forEach((n) => secrets.add(n)));
@@ -101,6 +109,8 @@ if (!globalThis.bwliteFill) {
       else if (i?.value && ours.get(i) === i.value) set(i, ''); // from another login, filled before: never mix the two
     }
     if (code) navigator.clipboard?.writeText(code).catch(() => {});
+    const codeField = code && rule && ruled(rule.totp);
+    if (codeField && !codeField.value) set(codeField, code), (filled = true);
     return filled;
   };
 
@@ -179,6 +189,14 @@ if (!globalThis.bwliteFill) {
     if (filling || f === menuFor) return;
     closeMenu();
     const ask = asked;
+    if (rule?.totp && f === ruled(rule.totp)) { // fill assist: the site's 2-step code field gets the logins with codes
+      const logins = await chrome.runtime.sendMessage({ bwliteMenu: true, how }).catch(() => null);
+      if (logins?.length && document.activeElement === f && asked === ask) showMenu(f, logins.map((l) => ({ ...loginEntry(l), sub: `2-step code · ${l.name}`, pick: async () => {
+        const c = await chrome.runtime.sendMessage({ bwliteFillKey: l.k, totpField: true }).catch(() => null);
+        if (c?.code && document.contains(f)) { filling = true; f.focus(); filling = false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, c.code); f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); }
+      } })));
+      return;
+    }
     const { user, pw, fields } = loginFields(false);
     if (f === user || f === pw) {
       if (refuses(user, pw, fields) || kind(f) === 'new-password') return;

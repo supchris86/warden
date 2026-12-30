@@ -6,7 +6,7 @@ export const AUTOFILL = {
   menuOnClick: false, // only when the field is clicked, not when it gets focus
   vaultCards: false, vaultIdentities: false, // cards and identities among the popup's Autofill suggestions
   autoload: false, autoloadDefault: true, // fill on page load, and whether logins without their own choice do
-  contextMenu: true, copyTotp: true, uriMatch: 0, blocked: [],
+  fillAssist: true, contextMenu: true, copyTotp: true, uriMatch: 0, blocked: [],
   askPasskeys: true, askAdd: true, askUpdate: true,
 };
 export const MATCHES = [[0, 'Base domain (recommended)'], [1, 'Host'], [2, 'Starts with'], [4, 'Regular expression'], [3, 'Exact'], [5, 'Never']];
