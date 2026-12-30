@@ -109,7 +109,9 @@ Pebble.addEventListener('webviewclosed', function (e) {
   var v;
   try { v = JSON.parse(decodeURIComponent(e.response)); } catch (err) { return; }
   var old = settings();
-  var s = { url: String(v.url || '').trim(), hook: String(v.hook || '').trim(), codeLen: parseInt(v.codeLen, 10) || 0, totp: old.totp || '' };
+  // An address or webhook left empty keeps the saved one: only what you change is changed.
+  var s = { url: String(v.url || '').trim() || old.url || '', hook: String(v.hook || '').trim() || old.hook || '',
+    codeLen: v.codeLen === undefined ? (old.codeLen === undefined ? 4 : old.codeLen) : parseInt(v.codeLen, 10) || 0, totp: old.totp || '' };
   var msg = { CODE_LEN: s.codeLen };
   var key = base32(v.totp);
   if (key && key.length) { s.totp = String(v.totp).trim(); msg.TOTP_SECRET = key; }

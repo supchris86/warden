@@ -61,7 +61,7 @@ a{color:var(--primary);font-weight:600;text-decoration:none}
 <button type="button" class="save" id="save">Save</button>
 <script>
 var EYE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-var s={};try{s=JSON.parse(decodeURIComponent(location.hash.slice(1)))||{}}catch(e){}
+var s=/*STATE*/{};if(!s.url&&location.hash.length>1){try{s=JSON.parse(decodeURIComponent(location.hash.slice(1)))||s}catch(e){}}
 function $(id){return document.getElementById(id)}
 var len=s.codeLen===undefined?4:s.codeLen,remove=false;
 $('url').value=s.url||'';$('hook').value=s.hook||'';
