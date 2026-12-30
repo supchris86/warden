@@ -9,8 +9,16 @@ function settings() {
   try { return JSON.parse(localStorage.getItem('wk') || '{}'); } catch (e) { return {}; }
 }
 
-function send(dict) {
-  Pebble.sendAppMessage(dict, function () {}, function () { setTimeout(function () { Pebble.sendAppMessage(dict); }, 500); });
+function send(dict, done) {
+  Pebble.sendAppMessage(dict, function () { if (done) done(true); }, function () {
+    setTimeout(function () { Pebble.sendAppMessage(dict, function () { if (done) done(true); }, function () { if (done) done(false); }); }, 500);
+  });
+}
+/** Removing the key is remembered until the watch has it: a watch that wasn't running Wrist Key gets it the next time. */
+function clearDone(ok) {
+  if (!ok) return;
+  var s = settings();
+  if (s.clearPending) { delete s.clearPending; localStorage.setItem('wk', JSON.stringify(s)); }
 }
 
 /** "JBSW Y3DP EHPK 3PXP" or an otpauth:// link → the secret's bytes. Null when it isn't valid base32. */
@@ -91,7 +99,8 @@ Pebble.addEventListener('ready', function () {
   // The two-step key again on every launch: a watch that missed it (the app wasn't open when you saved) gets it now.
   var key = s.totp ? base32(s.totp) : null;
   if (key && key.length) hello.TOTP_SECRET = key;
-  send(hello);
+  else if (s.clearPending) hello.TOTP_CLEAR = 1;
+  send(hello, hello.TOTP_CLEAR ? clearDone : null);
   if (s.url && s.hook) act('status');
 });
 
@@ -115,9 +124,10 @@ Pebble.addEventListener('webviewclosed', function (e) {
   var msg = { CODE_LEN: s.codeLen };
   var key = base32(v.totp);
   if (key && key.length) { s.totp = String(v.totp).trim(); msg.TOTP_SECRET = key; }
-  else if (v.totpRemove) { s.totp = ''; msg.TOTP_CLEAR = 1; }
+  else if (v.totpRemove) { s.totp = ''; s.clearPending = true; msg.TOTP_CLEAR = 1; }
+  else if (old.clearPending) s.clearPending = true;
   localStorage.setItem('wk', JSON.stringify(s));
   localStorage.removeItem('clay-settings'); // from the old settings page
-  send(msg);
+  send(msg, msg.TOTP_CLEAR ? clearDone : null);
   if (s.url && s.hook) act('status');
 });
