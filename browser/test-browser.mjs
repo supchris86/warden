@@ -3567,16 +3567,16 @@ test('sign-in options: the login screen offers a passkey and single sign-on; sin
 test('popup: with less room than 590px (a zoomed browser) the tabbed screens fit the window; only the list scrolls', async () => {
   const p = await popupTab();
   await until('the vault', () => has(p, 'nav.tabs'));
-  const fit = await p.eval(() => {
-    Object.defineProperty(window, 'innerHeight', { value: 480, configurable: true });
-    dispatchEvent(new Event('resize'));
-    const nav = document.querySelector('nav.tabs').getBoundingClientRect();
-    return { app: document.getElementById('app').getBoundingClientRect().height, navBottom: nav.bottom };
-  });
+  await p.eval(() => { Object.defineProperty(window, 'innerHeight', { value: 480, configurable: true }); dispatchEvent(new Event('resize')); });
+  await until('fitted', () => p.eval(() => document.getElementById('app').getBoundingClientRect().height === 480));
+  const fit = await p.eval(() => ({ app: document.getElementById('app').getBoundingClientRect().height, navBottom: document.querySelector('nav.tabs').getBoundingClientRect().bottom }));
   assert.equal(fit.app, 480);
   assert.ok(fit.navBottom <= 480, `the tabs stay in the window (${fit.navBottom})`);
   await button(p, 'Settings');
-  assert.equal(await p.eval(() => document.getElementById('app').getBoundingClientRect().height), 480, 'other tabs too');
+  await until('other tabs too', () => p.eval(() => document.getElementById('app').getBoundingClientRect().height === 480));
+  // a window that does have the room (the popup after the shorter login screen) gets the full height back
+  await p.eval(() => { Object.defineProperty(window, 'innerHeight', { value: 700, configurable: true }); dispatchEvent(new Event('resize')); });
+  await until('full height', () => p.eval(() => document.getElementById('app').getBoundingClientRect().height === 590));
   await p.close();
 });
 

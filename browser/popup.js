@@ -1149,10 +1149,18 @@ function tabs(on) {
 const renderTabbed = (...kids) => { render(...kids); app.className = 'tabbed'; fitTabbed(); };
 // The tabbed screens are 590px tall, but a zoomed browser (or a smaller window) has less room: Chrome caps the popup at
 // 600 device pixels, so at 125% zoom the page would scroll as a whole, tabs and all. Fit the window's height instead.
+// Measured only after Chrome has had a moment to size the popup to the full 590px: measuring straight away would read
+// the size the previous screen left (the login form is shorter) and pin the popup at that, which is what 0.5.1 did.
+let fitTimer;
 function fitTabbed() {
   if (app.className !== 'tabbed') return;
-  const room = globalThis.innerHeight || 0;
-  app.style.height = room >= 300 && room < 590 ? `${room}px` : '';
+  app.style.height = '';
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => {
+    if (app.className !== 'tabbed') return;
+    const room = globalThis.innerHeight || 0;
+    if (room >= 300 && room < 590) app.style.height = `${room}px`;
+  }, 300);
 }
 globalThis.addEventListener?.('resize', fitTabbed);
 

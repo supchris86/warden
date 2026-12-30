@@ -266,6 +266,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.6.2 | Fix: after logging in, the popup stayed as small as the login screen had made it |
 | 0.6.1 | The server address is kept as you type it (Enter goes on to the email), so closing the popup doesn't lose it |
 | 0.6.0 | Single sign-on with a **2-step code**, **Key Connector** and **trusted devices** (approve from another device or by an administrator, Remember this device); Unlock with single sign-on on the lock screen |
 | 0.5.1 | The popup fits a zoomed browser: the tabs stay at the bottom and only the list scrolls, instead of the whole window |
