@@ -20,6 +20,10 @@ import com.williamsfyi.warden.vault.VaultWriter
 import com.williamsfyi.warden.vault.str
 import com.williamsfyi.warden.vault.Vault
 import com.williamsfyi.warden.vault.VaultReader
+import com.williamsfyi.warden.vault.Outbox
+import com.williamsfyi.warden.vault.Travel
+import com.williamsfyi.warden.vault.BreachWatch
+import com.williamsfyi.warden.backup.Backups
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,7 +42,9 @@ sealed class Screen {
     data class SignIn(val server: String, val email: String, val busy: Boolean = false, val error: String? = null, val cancelTo: String? = null) : Screen()
     data class TwoFactor(val providers: List<Int>, val emailHint: String?, val busy: Boolean = false, val error: String? = null, val codeSent: Boolean = false) : Screen()
     data class Locked(val email: String, val server: String, val busy: Boolean = false, val error: String? = null) : Screen()
-    data class Unlocked(val vault: Vault, val syncing: Boolean = false, val lastSync: Long = 0, val notice: String? = null) : Screen()
+    /** [pending]: changes made offline, waiting to reach the server. [travel]: travel mode is on. */
+    data class Unlocked(val vault: Vault, val syncing: Boolean = false, val lastSync: Long = 0, val notice: String? = null,
+                        val pending: Int = 0, val travel: Boolean = false) : Screen()
 }
 
 /** An account on this phone (Warden keeps several and opens one at a time). */
@@ -61,6 +67,33 @@ class Warden(private val context: Context) {
     private var store = baseStore.forAccount(prefixOf(accountId))
     /** A setting that belongs to the open account. */
     private fun mine(name: String) = prefixOf(accountId) + name
+
+    // For the features that keep their own settings and sealed files per account (backups, travel mode…).
+    internal val accountStore: SecureStore get() = store
+    internal val settings: android.content.SharedPreferences get() = prefs
+    internal fun setting(name: String) = mine(name)
+    internal val appContext: Context get() = context
+    /** Seals a short text with the open account's key (pending password changes). Null while locked. */
+    internal fun sealForAccount(text: String): String? = keys?.user?.let { WardenCrypto.encryptString(text, it) }
+    internal fun openForAccount(sealed: String): String? = keys?.user?.let { k -> runCatching { WardenCrypto.decryptString(sealed, k) }.getOrNull() }
+
+    // ----- travel mode -----
+
+    /** Turns travel mode on: what [s] doesn't keep leaves this phone now (and stays off it at every sync). */
+    suspend fun startTravel(s: Travel.Settings) {
+        val on = s.copy(on = true)
+        Travel.save(this, on)
+        applyChange { Travel.apply(it, on) }
+    }
+
+    /** Turns travel mode off (the master password, never the PIN or a fingerprint), then syncs everything back. */
+    suspend fun endTravel(password: String): Boolean {
+        if (!checkPassword(password)) return false
+        Travel.save(this, Travel.read(this).copy(on = false))
+        (_screen.value as? Screen.Unlocked)?.let { _screen.value = it.copy(travel = false) }
+        sync()
+        return true
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val main = Handler(Looper.getMainLooper())
 
@@ -283,9 +316,11 @@ class Warden(private val context: Context) {
                 saveSession(s)
                 rememberAccount(s)
                 refreshExchange()
-                store.write(SYNC, syncText.toByteArray())
+                Travel.filter(this, sync)
+                store.write(SYNC, sync.toString().toByteArray())
                 p.masterKey.fill(0); pending = null
                 openVault(userKey, sync, System.currentTimeMillis())
+                afterSync()
             }
         }
     }
@@ -322,7 +357,7 @@ class Warden(private val context: Context) {
             VaultReader.vault(sync, k)
         }
         if (syncedAt > 0) prefs.edit().putLong(mine("lastSync"), syncedAt).apply()
-        _screen.value = Screen.Unlocked(vault, lastSync = syncedAt)
+        _screen.value = Screen.Unlocked(vault, lastSync = syncedAt, pending = readOutbox().size, travel = Travel.isOn(this))
         // Keep the copy that answers sign-in requests while locked up to date (the key changes if you rotate it).
         if (approveWhileLocked) keys?.user?.let { k -> val b = k.toBytes(); store.write(APPROVAL_KEY, b); b.fill(0) }
     }
@@ -337,6 +372,13 @@ class Warden(private val context: Context) {
             try {
                 val token = withContext(Dispatchers.IO) { accessToken(s) }
                 if (token == null) { signOutToSignIn("Your sign-in expired. Sign in again."); return@launch }
+                // Changes made offline go first, in order; the fresh copy below then already has them.
+                val flushed = flushOutbox(s, token)
+                if (!flushed) {
+                    (_screen.value as? Screen.Unlocked)?.let { _screen.value = it.copy(syncing = false, pending = readOutbox().size,
+                        notice = "Offline: your changes are saved on this phone and go to the server when it's back") }
+                    return@launch
+                }
                 val text = withContext(Dispatchers.IO) { api(s.serverUrl, s.deviceId).sync(token) }
                 val sync = VaultReader.parse(text)
                 val k = keys ?: return@launch
@@ -346,8 +388,11 @@ class Warden(private val context: Context) {
                     val ok = runCatching { WardenCrypto.decrypt(WardenCrypto.EncString.parse(newProtected), k.user) }.isSuccess
                     if (!ok) { signOutToSignIn("Your master password changed. Sign in again."); return@launch }
                 }
-                store.write(SYNC, text.toByteArray())
+                Travel.filter(this@Warden, sync)
+                store.write(SYNC, sync.toString().toByteArray())
                 openVault(k.user, sync, System.currentTimeMillis())
+                outboxProblems?.let { msg -> (_screen.value as? Screen.Unlocked)?.let { _screen.value = it.copy(notice = msg) }; outboxProblems = null }
+                afterSync()
             } catch (e: Exception) {
                 (_screen.value as? Screen.Unlocked)?.let { _screen.value = it.copy(syncing = false, notice = "Offline: showing your saved copy (${friendly(e)})") }
             }
@@ -413,9 +458,106 @@ class Warden(private val context: Context) {
         val key = VaultWriter.keyFor(raw, k) ?: throw IllegalStateException("This phone doesn't have the key for that item")
         val previous = id?.let { vault?.item(it) }
         val request = withContext(Dispatchers.Default) { try { build(raw, key, previous) } finally { if (key !== k.user && !k.orgs.values.any { it === key }) key.wipe() } }
-        val saved = VaultReader.parse(online { api, token -> api.saveCipher(token, id, request) })
+        val queued = { localId: String ->
+            val isNew = id == null || Outbox.isLocal(id)
+            Outbox.Op.Save(localId, isNew, request) to { s: JSONObject -> VaultWriter.replaceCipher(s, Outbox.localCipher(localId, request, raw)) }
+        }
+        // Something already waiting (or an item that only exists here): this joins the queue, so changes keep their order.
+        if (mustQueue(id)) { val (op, local) = queued(id ?: Outbox.newLocalId()); queue(op, local); return op.id }
+        val saved = try { VaultReader.parse(online { api, token -> api.saveCipher(token, id, request) }) } catch (e: Exception) {
+            if (!isOffline(e)) throw e
+            val (op, local) = queued(id ?: Outbox.newLocalId()); queue(op, local); return op.id
+        }
         applyChange { VaultWriter.replaceCipher(it, saved) }
         return saved.optString("id")
+    }
+
+    // ----- changes made offline (Outbox) -----
+
+    private fun readOutbox(): List<Outbox.Op> = Outbox.read(store.read(OUTBOX)?.let { String(it) })
+    private fun writeOutbox(ops: List<Outbox.Op>) { if (ops.isEmpty()) store.delete(OUTBOX) else store.write(OUTBOX, Outbox.write(ops).toByteArray()) }
+    /** No answer from the server at all (not "the server said no"). */
+    private fun isOffline(e: Throwable) = e is VaultwardenApi.ApiException && e.status == 0
+    private fun mustQueue(id: String?) = readOutbox().isNotEmpty() || (id != null && Outbox.isLocal(id))
+    private var outboxProblems: String? = null
+
+    private suspend fun queue(op: Outbox.Op, local: (JSONObject) -> JSONObject) {
+        withContext(Dispatchers.IO) { writeOutbox(Outbox.add(readOutbox(), op)) }
+        applyChange(local)
+        // Maybe the server is back already: try straight away (quietly; it stays queued if not).
+        main.postDelayed({ sync() }, 1500)
+    }
+
+    /**
+     * Sends what was saved offline, oldest first. False when the server still can't be reached (the rest stays queued).
+     * An edit the server turns down (the item changed elsewhere meanwhile, or was deleted) isn't lost: it's saved as
+     * a new item, "… (changed offline)", next to the server's version.
+     */
+    private suspend fun flushOutbox(s: Session, token: String): Boolean {
+        var ops = readOutbox()
+        if (ops.isEmpty()) return true
+        val api = api(s.serverUrl, s.deviceId)
+        val ids = HashMap<String, String>()
+        val problems = ArrayList<String>()
+        while (ops.isNotEmpty()) {
+            val op = ops.first()
+            val id = ids[op.id] ?: op.id
+            try {
+                withContext(Dispatchers.IO) {
+                    when (op) {
+                        is Outbox.Op.Save -> if (op.isNew || Outbox.isLocal(id)) {
+                            ids[op.id] = VaultReader.parse(api.saveCipher(token, null, op.request)).optString("id")
+                        } else api.saveCipher(token, id, op.request)
+                        is Outbox.Op.Trash -> if (!Outbox.isLocal(id)) api.trashCipher(token, id)
+                        is Outbox.Op.Archive -> if (!Outbox.isLocal(id)) api.archiveCipher(token, id, op.archive)
+                    }
+                }
+            } catch (e: Exception) {
+                if (isOffline(e)) { writeOutbox(ops); return false }
+                val name = vault?.item(op.id)?.name ?: "An item"
+                if (op is Outbox.Op.Save) {
+                    val copy = runCatching { conflictCopy(op) }.getOrNull()
+                    if (copy != null) runCatching { withContext(Dispatchers.IO) { api.saveCipher(token, null, copy) } }
+                        .onSuccess { problems.add("“$name” changed on the server meanwhile: your offline version is saved as “$name (changed offline)”.") }
+                        .onFailure { problems.add("Couldn't save your offline change to “$name”: ${friendly(it as? Exception ?: Exception(it))}") }
+                    else problems.add("Couldn't save your offline change to “$name”.")
+                } else problems.add("Couldn't ${if (op is Outbox.Op.Trash) "delete" else "archive"} “$name”: ${friendly(e)}")
+            }
+            ops = ops.drop(1)
+            withContext(Dispatchers.IO) { writeOutbox(ops) }
+        }
+        outboxProblems = problems.takeIf { it.isNotEmpty() }?.joinToString(" ")
+        return true
+    }
+
+    /** The offline edit as a new item, renamed so it's easy to tell apart (and to compare and tidy up). */
+    private fun conflictCopy(op: Outbox.Op.Save): JSONObject? {
+        val k = keys ?: return null
+        val raw = rawCipher(op.id) ?: return null
+        val item = vault?.item(op.id) ?: return null
+        val key = VaultWriter.keyFor(raw, k) ?: return null
+        val r = JSONObject(op.request.toString())
+        r.remove("lastKnownRevisionDate")
+        r.put("name", WardenCrypto.encryptString(item.name + " (changed offline)", key))
+        return r
+    }
+
+    /** After a sync that reached the server: the breach check and the backup, when they're due. */
+    private fun afterSync() {
+        scope.launch { runCatching { BreachWatch.maybeCheck(this@Warden) } }
+        scope.launch { runCatching { Backups.maybeRun(this@Warden) } }
+    }
+
+    init {
+        // Back on a network with changes waiting: send them.
+        runCatching {
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            cm?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    main.postDelayed({ if ((_screen.value as? Screen.Unlocked)?.pending ?: 0 > 0) sync() }, 3000)
+                }
+            })
+        }
     }
 
     /**
@@ -453,7 +595,12 @@ class Warden(private val context: Context) {
 
     /** Moves an item to the trash. */
     suspend fun trashItem(id: String) {
-        online { api, token -> api.trashCipher(token, id) }
+        val op = Outbox.Op.Trash(id)
+        if (mustQueue(id)) { queue(op) { VaultWriter.removeCipher(it, id) }; return }
+        try { online { api, token -> api.trashCipher(token, id) } } catch (e: Exception) {
+            if (!isOffline(e)) throw e
+            queue(op) { VaultWriter.removeCipher(it, id) }; return
+        }
         applyChange { VaultWriter.removeCipher(it, id) }
     }
 
@@ -480,8 +627,14 @@ class Warden(private val context: Context) {
 
     /** Archives an item, or takes it out of the archive. */
     suspend fun setArchived(id: String, archive: Boolean) {
+        val offline: suspend () -> Unit = {
+            val raw = rawCipher(id) ?: throw IllegalStateException("That item isn't in this vault any more")
+            queue(Outbox.Op.Archive(id, archive)) { VaultWriter.replaceCipher(it, Outbox.locallyArchived(raw, archive)) }
+        }
+        if (mustQueue(id)) { offline(); return }
         val answer = runCatching { VaultReader.parse(online { api, token -> api.archiveCipher(token, id, archive) }) }
         answer.exceptionOrNull()?.let { e ->
+            if (isOffline(e)) { offline(); return }
             if (e is VaultwardenApi.ApiException && e.status == 404) throw VaultwardenApi.ApiException("Your server doesn't support the archive yet. Vaultwarden 1.37 or later does.", 404)
             throw e
         }
@@ -806,6 +959,8 @@ class Warden(private val context: Context) {
 
     /** Asks the screen to show the sign-in requests (from a notification). */
     val showApprovals = MutableStateFlow(false)
+    /** A breach alert was tapped: open Password health once the vault is open. */
+    val showHealth = MutableStateFlow(false)
 
     suspend fun authRequests(): List<com.williamsfyi.warden.vault.AuthRequest> =
         online { api, t -> com.williamsfyi.warden.vault.AuthRequest.listFromJson(VaultReader.parse(api.authRequests(t))) }.filter { it.pending }
@@ -902,6 +1057,7 @@ class Warden(private val context: Context) {
     companion object {
         private const val SESSION = "session"
         private const val SYNC = "vault"
+        private const val OUTBOX = "outbox"
         private const val HISTORY = "generator-history"
         private const val APPROVAL_KEY = "approval-key"
         private const val ALIASES = "alias-service"

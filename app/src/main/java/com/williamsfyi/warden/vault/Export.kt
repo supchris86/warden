@@ -100,13 +100,15 @@ object Export {
      */
     fun passwordProtected(plainJson: String, password: String, salt: String = WardenCrypto.b64(WardenCrypto.randomBytes(16))): String {
         val key = protectedKey(password, salt, PROTECTED_ITERATIONS)
-        try {
-            return JSONObject().put("encrypted", true).put("passwordProtected", true).put("salt", salt)
-                .put("kdfType", 0).put("kdfIterations", PROTECTED_ITERATIONS).put("kdfMemory", JSONObject.NULL).put("kdfParallelism", JSONObject.NULL)
-                .put("encKeyValidation_DO_NOT_EDIT", WardenCrypto.encryptString(java.util.UUID.randomUUID().toString(), key))
-                .put("data", WardenCrypto.encryptString(plainJson, key)).toString(2)
-        } finally { key.wipe() }
+        try { return protectedWith(plainJson, key, salt) } finally { key.wipe() }
     }
+
+    /** A password-protected export with a key already made from the password (and [salt]): automatic backups. */
+    fun protectedWith(plainJson: String, key: WardenCrypto.SymmetricKey, salt: String): String =
+        JSONObject().put("encrypted", true).put("passwordProtected", true).put("salt", salt)
+            .put("kdfType", 0).put("kdfIterations", PROTECTED_ITERATIONS).put("kdfMemory", JSONObject.NULL).put("kdfParallelism", JSONObject.NULL)
+            .put("encKeyValidation_DO_NOT_EDIT", WardenCrypto.encryptString(java.util.UUID.randomUUID().toString(), key))
+            .put("data", WardenCrypto.encryptString(plainJson, key)).toString(2)
 
     /** The key for a password-protected export: the salt is used as text, as Bitwarden does. */
     fun protectedKey(password: String, salt: String, iterations: Int): WardenCrypto.SymmetricKey {

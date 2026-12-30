@@ -42,6 +42,13 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Archive**: tuck away items you rarely use. They stay in your vault (and in Password health) but leave your lists,
   search and autofill. Open the Archive from the Vault screen or the menu to find one or put it back. Archiving is per user, like
   favorites, and needs Vaultwarden 1.37 or later.
+- **Works offline**: add, edit, archive and delete items with no connection (no signal, off Tailscale, the server
+  restarting). Changes are saved on the phone right away, marked "waiting to sync", and go to the server in order as
+  soon as Warden reaches it. If an item changed on the server meanwhile, your offline version is kept as a separate
+  item, "… (changed offline)", so nothing is lost. Attachments, folders and Sends still need the server.
+- **One-tap password change**: on a login, Change password makes a new password, copies it and opens the site's
+  change-password page. The old password stays until you confirm the change worked; then the new one is saved and the
+  old one goes to the password history.
 - **Trash**: restore items, or delete them for good.
 - **Folders**: create, rename and delete them.
 - **QR codes**: scan one to add an authenticator key.
@@ -51,6 +58,11 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Move to or from another app on the phone** (Android 14+): Credential Exchange lets Warden send passwords, passkeys,
   2-step keys, cards, addresses and notes straight to another password manager, or bring them in from one, with no
   file in between. Warden shows what will be shared and asks you to unlock and confirm first.
+- **Automatic backups** (Settings, Protection): a password-protected export on a schedule (daily or weekly), saved to
+  **Mailflare Drive** (Sign in with Mailflare; Warden only writes to a "Warden backups" folder) or to any folder you
+  pick. The newest 10 are kept. The backup password is separate from your master password, so a backup restores into
+  any Bitwarden or Vaultwarden account; Warden keeps only the key made from it, sealed on the phone. Backups are made
+  while the vault is open, after a sync.
 - **Export** (asks for your master password first), in the formats Bitwarden and Vaultwarden import:
   - **Encrypted (this account)**: items stay encrypted with your account key; only this account can import it.
   - **Password protected**: encrypted with a password you choose (PBKDF2, 600,000 rounds); any account can import it.
@@ -68,8 +80,14 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
   - It deletes itself after a set time or number of views, and can have a password.
 - **Password health**: weak, reused and exposed passwords.
   - Exposed passwords are checked with Have I Been Pwned. Only the first 5 characters of a SHA-1 hash leave the phone.
+- **Breach alerts**: Warden runs the same exposed-password check on its own, at most once a day while the vault is open,
+  and notifies you when a password shows up in a breach it wasn't in before. Item names stay off the lock screen.
+- **2-step codes on your watch**: turn on On my watch for logins with a code, then tap the Codes on watch tile (or Send
+  on the item). The Pebble app mirrors the notification, which shows the current code, the next one and when the
+  current one runs out, so it never expires while you type. It's hidden on the phone's lock screen and removes itself.
 - **Fingerprint phrase**: the five-word phrase to compare with the web vault's.
-- **Quick Settings tiles**: open the vault, copy a new password, lock Warden, and fill the app on screen.
+- **Quick Settings tiles**: open the vault, copy a new password, lock Warden, fill the app on screen, and send codes to
+  your watch.
 
 **Accounts**
 - **Several accounts**, on one server or different ones: add one from Settings or the lock screen, and switch between
@@ -79,6 +97,10 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 **Security**
 - **Unlocking**: biometric unlock (Android Keystore), a PIN (Argon2id; five wrong tries removes it), and auto-lock after a time you choose.
 - **Master password re-prompt** for items marked to ask for it.
+- **Travel mode** (Settings, Protection): before a trip, keep only the folders you choose on this phone. Everything else
+  is removed from it (not hidden): it isn't in the sealed vault copy, search, autofill or exports. Nothing on the screen
+  says travel mode is on, except in Settings. Turning it off needs the master password (not the PIN or a fingerprint)
+  and syncs everything back. The server and your other devices keep it all.
 - **Clipboard**: copied passwords are marked sensitive and cleared after a set time.
 - **Screenshots** are blocked unless you allow them. Nothing is backed up.
 - **Autofill** in apps and browsers. **Passkeys** through Credential Manager (Android 14 and later).
@@ -231,6 +253,7 @@ app/src/main/java/com/williamsfyi/warden/
 
 | Version | Highlights |
 | --- | --- |
+| 0.11.0 | Works offline; breach alerts; 2-step codes on your watch; one-tap password change; travel mode; automatic backups to Mailflare Drive or a folder |
 | 0.10.1 | The main screen is called Vault instead of Home |
 | 0.10.0 | Archive items; client certificates (mutual TLS) for self-hosted servers |
 | 0.9.0 | Credential Exchange with other password managers; encrypted, password-protected and CSV exports; identity autofill; fallback autofill; Quick Settings tiles |

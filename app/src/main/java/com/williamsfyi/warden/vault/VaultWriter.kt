@@ -58,7 +58,7 @@ data class ItemDraft(
 object VaultWriter {
     /** Keys in a sync answer that describe the item on the server and aren't part of a request. */
     // archivedDate is sent back as it was: Vaultwarden reads a missing or null one as "unarchive".
-    private val RESPONSE_ONLY = listOf("id", "object", "revisionDate", "creationDate", "deletedDate", "edit",
+    private val RESPONSE_ONLY = listOf("id", "object", "revisionDate", "creationDate", "deletedDate", "edit", Outbox.LOCAL_FLAG,
         "viewPassword", "permissions", "collectionIds", "attachments", "organizationUseTotp", "data")
 
     /**

@@ -160,6 +160,8 @@ fun VaultScreens(warden: Warden, s: Screen.Unlocked, startPage: Page = Page.List
     // A sign-in notification was tapped: show the requests.
     val showApprovals by warden.showApprovals.collectAsState()
     LaunchedEffect(showApprovals) { if (showApprovals) { page = Page.Approvals; warden.showApprovals.value = false } }
+    val showHealth by warden.showHealth.collectAsState()
+    LaunchedEffect(showHealth) { if (showHealth) { page = Page.Health; warden.showHealth.value = false } }
     when (val p = page) {
         Page.List -> { listPage = Page.List; HomeScreen(warden, s, onOpen = ::open, onBrowse = { f -> filter = f; query = ""; page = Page.Browse(f) },
             onPage = { page = it }, onSearch = { filter = "all"; query = ""; page = Page.Browse("all", true) },
@@ -408,6 +410,7 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                     if (item.favorite) Icon(Icons.Rounded.Star, "Favorite", tint = TypeColors.note)
                 }
             }
+            if (item.pending) item { PendingBanner() }
             if (item.archived && !item.deleted) item {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(16.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -430,6 +433,8 @@ private fun ItemScreen(warden: Warden, vault: Vault, item: VaultItem, onEdit: ()
                         if (l.passkeys > 0) FieldRow("Passkey", if (l.passkeys == 1) "Saved" else "${l.passkeys} saved")
                     }
                 }
+                if (!l.totp.isNullOrEmpty() && !item.deleted) item { WatchCodeSection(warden, item) }
+                if (item.canEdit && !item.deleted && l.uris.isNotEmpty()) item { ChangePasswordSection(warden, item) }
                 if (l.uris.isNotEmpty()) item {
                     Section {
                         l.uris.forEach { u ->
@@ -706,6 +711,7 @@ private fun SettingsScreen(warden: Warden, s: Screen.Unlocked, onApprovals: () -
                     Icons.Rounded.Devices) { onApprovals() }
                 SettingRow("Lock now", "Wipes your keys from memory", Icons.Rounded.Lock) { warden.lock() }
             }
+            ProtectionSection(warden, s)
             Section(title = "Appearance and privacy") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { SettingRow("Website icons", "From your server's icon service", Icons.Rounded.Language) { icons = !icons; warden.showIcons = icons } }

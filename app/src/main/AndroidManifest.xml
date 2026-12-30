@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Sign-in approvals: the notification, the service that watches for requests, and starting again after a restart. -->
@@ -125,6 +126,21 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
+        <service android:name=".tile.CodesTile" android:exported="true" android:icon="@drawable/ic_tile_watch" android:label="@string/tile_codes"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <receiver android:name=".watch.WristCodes$Dismiss" android:exported="false" />
+        <!-- Sign in with Mailflare (backups to Mailflare Drive) comes back here. -->
+        <activity android:name=".backup.SsoActivity" android:exported="true" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.williamsfyi.warden" android:path="/sso" />
+            </intent-filter>
+        </activity>
         <service android:name=".tile.FillTile" android:exported="true" android:icon="@drawable/ic_tile_fill" android:label="@string/tile_fill"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>

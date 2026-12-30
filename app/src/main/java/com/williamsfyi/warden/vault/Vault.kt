@@ -60,6 +60,8 @@ data class VaultItem(
     val problems: Int = 0,
     /** Archived: kept, but out of the way (not in lists, search, autofill or passkeys). Per user, like favorites. */
     val archived: Boolean = false,
+    /** Changed on this phone while the server couldn't be reached: waiting to be sent. */
+    val pending: Boolean = false,
 ) {
     /** In the trash or the archive, or neither. Only "active" items show up in everyday lists and autofill. */
     val active: Boolean get() = !deleted && !archived
@@ -235,7 +237,7 @@ object VaultReader {
             id = id, organizationId = orgId, folderId = c.str("folderId"), type = type,
             name = d(c.str("name")) ?: "(no name)", notes = d(c.str("notes")),
             favorite = c.optBoolean("favorite", false), reprompt = c.optInt("reprompt", 0) == 1,
-            revisionDate = c.str("revisionDate"), creationDate = c.str("creationDate"), deleted = c.str("deletedDate") != null, archived = c.str("archivedDate") != null,
+            revisionDate = c.str("revisionDate"), creationDate = c.str("creationDate"), deleted = c.str("deletedDate") != null, archived = c.str("archivedDate") != null, pending = c.optBoolean(Outbox.LOCAL_FLAG),
             login = login, card = card, identity = identity, sshKey = ssh, fields = fields, passwordHistory = history,
             attachments = c.optJSONArray("attachments")?.length() ?: 0, problems = problems,
             attachmentList = c.optJSONArray("attachments")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o ->

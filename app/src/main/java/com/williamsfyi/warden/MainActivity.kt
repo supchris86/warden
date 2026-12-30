@@ -21,6 +21,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         val warden = (application as WardenApp).warden
         if (intent?.getBooleanExtra("approvals", false) == true) warden.showApprovals.value = true
+        if (intent?.getStringExtra(com.williamsfyi.warden.vault.BreachWatch.EXTRA_OPEN) == "health") warden.showHealth.value = true
         com.williamsfyi.warden.approvals.ApprovalService.sync(this)
         setContent {
             WardenTheme {
@@ -33,6 +34,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("approvals", false)) (application as WardenApp).warden.showApprovals.value = true
+        if (intent.getStringExtra(com.williamsfyi.warden.vault.BreachWatch.EXTRA_OPEN) == "health") (application as WardenApp).warden.showHealth.value = true
     }
 
     companion object {

@@ -143,6 +143,12 @@ fun HomeScreen(
                         Text(vault.name ?: vault.email, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (s.pending > 0 && s.notice == null) item {
+                    Text(if (s.pending == 1) "1 change is saved on this phone, waiting to sync" else "${s.pending} changes are saved on this phone, waiting to sync",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp).fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(12.dp)).padding(12.dp))
+                }
                 s.notice?.let { n ->
                     item {
                         Text(n, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,

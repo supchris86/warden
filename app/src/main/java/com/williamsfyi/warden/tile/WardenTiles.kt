@@ -78,3 +78,17 @@ class FillTile : TileService() {
         }
     }
 }
+
+/** Quick Settings: send the 2-step codes chosen for the watch (see WristCodes). */
+class CodesTile : TileService() {
+    override fun onStartListening() { qsTile?.apply { state = Tile.STATE_INACTIVE; updateTile() } }
+    override fun onClick() {
+        val warden = (application as WardenApp).warden
+        if (warden.vault == null) {
+            Toast.makeText(this, "Unlock Warden, then tap Codes on watch again", Toast.LENGTH_SHORT).show()
+            openAndCollapse(Intent(this, MainActivity::class.java)); return
+        }
+        val r = com.williamsfyi.warden.watch.WristCodes.send(this, warden)
+        Toast.makeText(this, com.williamsfyi.warden.watch.WristCodes.message(r), Toast.LENGTH_SHORT).show()
+    }
+}
