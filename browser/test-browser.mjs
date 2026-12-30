@@ -3632,6 +3632,25 @@ test('sign-in options: single sign-on with a 2-step code, Key Connector, and a t
   await p.close();
 });
 
+test('sign-in: the server is kept as you type it and Enter goes on to the email, even if the popup closes', async () => {
+  let p = await popupTab();
+  await p.eval(() => [...document.querySelectorAll('button')].find((x) => /Vaults/.test(x.textContent))?.click());
+  await until('the vaults', () => p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Add vault')));
+  await button(p, 'Add vault');
+  await until('the server box', () => p.eval(() => !!document.querySelector('input[inputmode=url]')));
+  await p.eval(() => { const m = [...document.querySelectorAll('input')].find((i) => i.autocomplete === 'username'); m.value = ''; const s = document.querySelector('input[inputmode=url]'); s.focus(); s.value = 'https://vault.kept.example/'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await until('saved', async () => (await storage(p, 'local')).loginServer === 'https://vault.kept.example');
+  assert.equal(await p.eval(() => document.activeElement?.autocomplete), 'username', 'Enter went on to the email');
+  await p.close();
+  p = await popupTab();
+  await p.eval(() => [...document.querySelectorAll('button')].find((x) => /Vaults/.test(x.textContent))?.click());
+  await until('the vaults', () => p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Add vault')));
+  await button(p, 'Add vault');
+  await until('the server, back', () => p.eval(() => document.querySelector('input[inputmode=url]')?.value === 'https://vault.kept.example'));
+  await p.eval(async (v) => chrome.storage.local.set({ loginServer: v }), VAULT);
+  await p.close();
+});
+
 test('vault tab: archive, trash, restore, favorites and folders', async () => {
   const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
   const p = await appTab();

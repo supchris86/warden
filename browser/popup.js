@@ -627,7 +627,7 @@ async function altLoginView(kind) {
 function loginView(waiting) {
   if (mode === 'save') return closeSave();
   const remembered = st.rememberEmail ?? null;
-  const server = h('input', { value: waiting ? waiting.server : accounts.at(-1)?.server || st.loginServer || '', required: true, placeholder: 'https://vault.example.com', inputMode: 'url' });
+  const server = h('input', { value: waiting ? waiting.server : st.loginServer || accounts.at(-1)?.server || '', required: true, placeholder: 'https://vault.example.com', inputMode: 'url' });
   const email = h('input', { value: waiting ? waiting.email : remembered || '', inputMode: 'email', required: true, autocomplete: 'username' }); // not type=email: that refuses letters like ł
   const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
   const code = h('input', { autocomplete: 'one-time-code' });
@@ -648,6 +648,20 @@ function loginView(waiting) {
     send.hidden = n.provider === 0 && !n.canEmail;
     send.textContent = n.provider === 0 ? 'Email me a code instead' : 'Send a new code';
   };
+  // The server is kept as soon as it looks like one (and on Enter, which goes on to the email), so closing the popup
+  // to copy the email from somewhere doesn't lose it.
+  const keepServer = () => {
+    const srv = server.value.trim().replace(/\/+$/, '');
+    if (/^https?:\/\/[^\s/]+\.?[^\s/]*/i.test(srv) && srv !== st.loginServer) local.set({ loginServer: (st.loginServer = srv) }).catch(() => {});
+  };
+  server.addEventListener('input', keepServer);
+  server.addEventListener('change', keepServer);
+  server.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || step !== 1 || email.value.trim()) return; // with an email in, Enter is Continue as before
+    e.preventDefault();
+    keepServer();
+    if (/^https?:\/\/[^\s/]+/i.test(server.value.trim())) { err.textContent = ''; email.focus(); } else err.textContent = 'Enter your server\'s address, starting with https://';
+  });
   server.oninput = email.oninput = () => { // a code is for the account it was asked for
     paintRegion();
     if (!need) return;
