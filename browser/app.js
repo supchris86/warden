@@ -78,15 +78,15 @@ async function loadAccount(a, { network = true } = {}) {
 }
 export async function reload(which = unlockedAccounts()) {
   S.loading = true;
-  render();
+  render({ data: true });
   const res = await Promise.allSettled(which.map((a) => loadAccount(a)));
   S.loading = false;
   const bad = res.map((r, n) => r.status === 'rejected' && `${which[n].label || which[n].email}: ${r.reason?.message}`).filter(Boolean);
   if (bad.length) toast(bad.join('\n'));
-  render();
+  render({ data: true });
 }
 /** After a change: the account is synced again (or shows the waiting change). */
-export async function refreshAccount(aid) { await loadAccount(acct(aid)).catch((e) => toast(e.message)); render(); }
+export async function refreshAccount(aid) { await loadAccount(acct(aid)).catch((e) => toast(e.message)); render({ data: true }); }
 
 // --- lock screen ----------------------------------------------------------------------------------------------------------
 
@@ -151,19 +151,23 @@ function noAccounts() {
 const LIST_VIEWS = new Set(['home', 'all', 'favorites', 'type', 'folder', 'nofolder', 'collection', 'archive', 'trash', 'codes']);
 export function go(route) { S.route = route; S.editing = null; S.query = ''; if (!LIST_VIEWS.has(route.view)) S.sel = null; render(); }
 let toolsMod;
-export async function render() {
+let rendering = 0;
+/** Draws the tab. data: only new data arrived (a sync): a tool page keeps what's on it and just gets a fresh rail. */
+export async function render({ data = false } = {}) {
   if (!S.accounts.length) return noAccounts();
   if (!unlockedAccounts().length) return lockView();
   const r = S.route;
+  if (data && (S.editing || (!LIST_VIEWS.has(r.view) && root.querySelector('.shell.wide')))) { root.querySelector('nav.rail')?.replaceWith(rail()); return; } // keeps a form you're filling in
   if (LIST_VIEWS.has(r.view)) {
     const focus = document.activeElement?.classList.contains('search');
     root.replaceChildren(h('div', { className: 'shell' }, rail(), listPane(), h('section', { className: 'detail' }, detailPane())));
     if (focus) { const q = root.querySelector('.search'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
   } else {
+    const n = ++rendering;
     toolsMod ??= await import('./app-tools.js');
     const body = h('section', { className: 'detail' });
-    root.replaceChildren(h('div', { className: 'shell wide' }, rail(), body));
     await toolsMod.tool(r, body);
+    if (n === rendering) root.replaceChildren(h('div', { className: 'shell wide' }, rail(), body)); // built first, so it never shows blank
   }
 }
 
