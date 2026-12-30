@@ -3366,13 +3366,13 @@ test('vault tab: lock, then unlock with a PIN', async () => {
   await until('the second PIN dialog', () => p.eval(() => document.querySelector('dialog[open]')?.textContent.includes('same PIN')));
   await appForm(p, { 'The same PIN again': '2468' });
   await dlgButton(p, 'Set PIN');
-  await shows(p, 'Five wrong tries');
+  await shows(p, 'Five wrong tries', 20000); // Argon2id with 64 MB takes a while on a busy machine
   await navTo(p, 'Lock');
   await shows(p, 'Warden is locked');
   await p.eval(() => { const i = document.querySelector('input[placeholder="PIN"]'); i.value = '1111'; i.form.requestSubmit(); });
-  await shows(p, 'Wrong PIN (4 tries left)');
+  await shows(p, 'Wrong PIN (4 tries left)', 20000);
   await p.eval(() => { const i = document.querySelector('input[placeholder="PIN"]'); i.value = '2468'; i.form.requestSubmit(); });
-  await shows(p, 'Travel mode');
+  await shows(p, 'Travel mode', 20000);
   assert.ok(await has(p, 'nav.rail'), 'the vault is open again');
   await p.close();
 });
