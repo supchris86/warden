@@ -8,8 +8,19 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 
 > Warden is an independent project. It isn't made by, endorsed by, or affiliated with Bitwarden, Inc. or the Vaultwarden project.
 
+## Screenshots
+
+<table align="center">
+  <tr><td align="center"><img src="docs/screenshots/1-home.png" width="240" alt="Vault"><br><sub>Vault</sub></td><td align="center"><img src="docs/screenshots/4-item.png" width="240" alt="An item"><br><sub>An item</sub></td><td align="center"><img src="docs/screenshots/3-codes.png" width="240" alt="2-step codes"><br><sub>2-step codes</sub></td></tr>
+  <tr><td align="center"><img src="docs/screenshots/2-list.png" width="240" alt="All items"><br><sub>All items</sub></td><td align="center"><img src="docs/screenshots/6-generator.png" width="240" alt="Generator"><br><sub>Generator</sub></td><td align="center"><img src="docs/screenshots/9-health.png" width="240" alt="Password health"><br><sub>Password health</sub></td></tr>
+  <tr><td align="center"><img src="docs/screenshots/5-settings.png" width="240" alt="Settings"><br><sub>Settings</sub></td><td align="center"><img src="docs/screenshots/8-locked.png" width="240" alt="Locked"><br><sub>Locked</sub></td><td align="center"><img src="docs/screenshots/7-signin.png" width="240" alt="Sign in"><br><sub>Sign in</sub></td></tr>
+</table>
+
+<sub>Taken automatically by the build (demo vault, no real data).</sub>
+
 ## Contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Getting started](#getting-started)
 - [Client certificates (mutual TLS)](#client-certificates-mutual-tls)
