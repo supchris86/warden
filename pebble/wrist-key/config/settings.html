@@ -77,6 +77,6 @@ $('save').onclick=function(){
   var key=valid($('totp').value);
   if(key===null){$('err').textContent="That isn't a two-step key: it uses only the letters A to Z and the digits 2 to 7.";$('totp').focus();return}
   var out={url:$('url').value.trim(),hook:$('hook').value.trim(),codeLen:len,totp:key,totpRemove:remove&&!key};
-  location.href='pebble://close#'+encodeURIComponent(JSON.stringify(out));
+  location.href='pebblejs://close#'+encodeURIComponent(JSON.stringify(out));
 };
 </script></body></html>
