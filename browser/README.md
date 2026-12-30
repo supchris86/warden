@@ -50,6 +50,16 @@ and **All items**, one card per login with its website's icon, **Fill**, open, c
 Fill & save, note). Tabs along the bottom: **Vault**, **Generator** (a quick password generator), **Send** (opens Send in the
 vault tab) and **Settings** (your vaults, Never lock, appearance, lock, Cards & addresses, the full vault's settings).
 
+**Type** under the search box picks what the list shows: Logins, Cards, Identities, Secure notes or SSH keys, each with
+its count. Cards and identities fill forms on the page; every type has its own copy menu (card number, security code,
+expiry; name, email, phone, address; the note; public key, fingerprint, private key) and opens in the full vault from
+its more menu. Search works inside the chosen type; × clears it.
+
+<p>
+  <img src="screenshots/popup-types.png" width="260" alt="The Type menu: Logins, Cards, Identities, Secure notes and SSH keys with counts">
+  <img src="screenshots/popup-cards.png" width="260" alt="The popup showing only cards">
+</p>
+
 <p>
   <img src="screenshots/login-dark.png" width="260" alt="Signing in: email, Remember email, Continue, and the Accessing menu for the server">
   <img src="screenshots/login-step2.png" width="260" alt="Signing in, step two: the master password">
@@ -210,6 +220,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.3.1 | **Type** filter on the popup's Vault screen: Logins, Cards, Identities, Secure notes and SSH keys with counts, a copy menu for each type, fill for cards and identities |
 | 0.3.0 | The popup's Vault screen redesigned: large title with Add, full vault, Lock and your account; search with Sync; Autofill suggestions and All items as cards with website icons and copy and more menus; Vault, Generator, Send and Settings tabs |
 | 0.2.3 | Sign-in has no label box: a new vault is named after its email (rename it in Vaults) |
 | 0.2.2 | A two-step sign-in screen: email first (Remember email, and an Accessing: menu for bitwarden.com, bitwarden.eu or self-hosted), then the master password |

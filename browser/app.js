@@ -766,7 +766,8 @@ async function start() {
   if (!unlockedAccounts().length) return render();
   for (const a of unlockedAccounts()) await loadAccount(a, { network: false }).catch(() => {});
   const want = new URLSearchParams(location.hash.slice(1));
-  if (want.get('view')) S.route = { view: want.get('view') };
+  if (want.get('view')) S.route = { view: want.get('view'), ...(want.get('type') && { type: Number(want.get('type')) }) };
+  if (want.get('item')) S.sel = want.get('item'); // from the popup's Open in the full vault
   render();
   reload();
 }
@@ -781,6 +782,15 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area === 'local' && changes.used) S.used = changes.used.newValue || {};
 });
 window.addEventListener('online', () => { if (unlockedAccounts().length) reload(); });
+// The popup opens a view or an item in a tab that may be open already: only the part after # changes.
+window.addEventListener('hashchange', () => {
+  const want = new URLSearchParams(location.hash.slice(1));
+  if (!want.get('view')) return;
+  S.route = { view: want.get('view'), ...(want.get('type') && { type: Number(want.get('type')) }) };
+  S.sel = want.get('item') || null;
+  S.editing = null;
+  render();
+});
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && root.querySelector('.search')) { e.preventDefault(); root.querySelector('.search').focus(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !S.editing) { e.preventDefault(); reload(); }

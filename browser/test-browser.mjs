@@ -3322,6 +3322,26 @@ test('vault tab: every item type, Markdown notes, Wi-Fi codes, and a new card', 
   await p.close();
 });
 
+test('popup: the Type filter shows cards, identities, notes and SSH keys, with copy and fill', async () => {
+  const p = await popupTab();
+  await sync(p); // the popup keeps every kind, still encrypted, as it syncs
+  await p.eval(() => document.querySelector('button.typechip').click());
+  await until('the counts', () => p.eval(() => [...document.querySelectorAll('.typeopt')].find((x) => x.textContent.includes('Cards'))?.querySelector('.tc').textContent === '2'));
+  await p.eval(() => [...document.querySelectorAll('.typeopt')].find((x) => x.textContent.includes('Cards')).click());
+  await shows(p, 'Visa card');
+  await shows(p, '2 cards');
+  assert.ok(await p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'number')), 'Copy number is in the copy menu');
+  await p.eval((x) => { const q = document.getElementById('search'); q.value = x; q.dispatchEvent(new Event('input')); }, 'amex');
+  await shows(p, '1 card matching');
+  await p.eval(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); });
+  await p.eval(() => document.querySelector('button.typechip').click());
+  await p.eval(() => [...document.querySelectorAll('.typeopt')].find((x) => x.textContent.includes('SSH keys')).click());
+  await shows(p, 'Deploy key');
+  await p.eval(() => document.querySelector('button.typeclear').click());
+  await shows(p, 'All items');
+  await p.close();
+});
+
 test('vault tab: archive, trash, restore, favorites and folders', async () => {
   const id = await addCipher(ben, { name: 'Archivable', username: 'arch', password: 'pw-arch', uris: ['https://arch.example'] });
   const p = await appTab();
@@ -3422,6 +3442,11 @@ if (process.env.SHOTS) test('screenshots', async () => {
   for (const [name, user, totp] of [['GitHub', 'alex@example.com', T], ['Google', 'alex@example.com', T], ['Netflix', 'alex@example.com'],
     ['Amazon', 'alex@example.com'], ['Reddit', 'alex@example.com', T], ['Spotify', 'alex@example.com']])
     await addCipher(ben, { name, username: user, password: 'x', ...(totp && { totp }), uris: [`https://${name.toLowerCase()}.example`] });
+  await addCipher(ben, { name: 'GitHub', username: 'alex@example.com', password: 'Xk9!fQ2#mZ7$wR4&pL', totp: T, uris: ['https://github.example/login'], notes: 'Recovery codes are in the **Plans** note.' });
+  await rawCipher(ben, 3, 'Visa', { card: { cardholderName: 'Alex Doe', brand: 'Visa', number: '4111111111111111', expMonth: '4', expYear: '2031', code: '123' } });
+  await rawCipher(ben, 4, 'Alex Doe', { identity: { firstName: 'Alex', lastName: 'Doe', email: 'alex@example.com', city: 'Springfield' } });
+  await rawCipher(ben, 2, 'Home Wi-Fi', { fields: [{ name: 'Network name', value: 'Casa', type: 0 }, { name: 'Password', value: 'correct-horse', type: 1 }, { name: 'Security', value: 'WPA2', type: 0 }] });
+  await rawCipher(ben, 2, 'Plans', { notes: '# Trip\n- [x] Tickets\n- [ ] **Hotel**\n\nCheck in by 3pm. Details at https://hotel.example' });
   const box = (p, sel) => p.eval((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }, sel);
   for (const theme of ['dark', 'light']) {
     const p = await popupTab();
@@ -3437,6 +3462,14 @@ if (process.env.SHOTS) test('screenshots', async () => {
       await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.title === 'Copy').click());
       await sleep(200);
       await p.shot(`${D}/popup-menu.png`);
+      await p.eval(() => document.body.click());
+      await p.eval(() => document.querySelector('button.typechip').click());
+      await sleep(900);
+      await p.shot(`${D}/popup-types.png`);
+      await p.eval(() => [...document.querySelectorAll('.typeopt')].find((x) => x.textContent.includes('Cards')).click());
+      await sleep(700);
+      await p.shot(`${D}/popup-cards.png`);
+      await p.eval(() => document.querySelector('button.typeclear').click());
       await button(p, 'Settings'); await sleep(300); await p.shot(`${D}/popup-settings.png`);
       await button(p, 'Generator'); await sleep(400); await p.shot(`${D}/popup-generator.png`);
       await button(p, 'Vault');
@@ -3469,11 +3502,6 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await l.close();
   }
   // the vault tab: a login with a code, Watchtower, the generator, a Wi-Fi item, in both themes
-  await addCipher(ben, { name: 'GitHub', username: 'alex@example.com', password: 'Xk9!fQ2#mZ7$wR4&pL', totp: T, uris: ['https://github.example/login'], notes: 'Recovery codes are in the **Plans** note.' });
-  await rawCipher(ben, 3, 'Visa', { card: { cardholderName: 'Alex Doe', brand: 'Visa', number: '4111111111111111', expMonth: '4', expYear: '2031', code: '123' } });
-  await rawCipher(ben, 4, 'Alex Doe', { identity: { firstName: 'Alex', lastName: 'Doe', email: 'alex@example.com', city: 'Springfield' } });
-  await rawCipher(ben, 2, 'Home Wi-Fi', { fields: [{ name: 'Network name', value: 'Casa', type: 0 }, { name: 'Password', value: 'correct-horse', type: 1 }, { name: 'Security', value: 'WPA2', type: 0 }] });
-  await rawCipher(ben, 2, 'Plans', { notes: '# Trip\n- [x] Tickets\n- [ ] **Hotel**\n\nCheck in by 3pm. Details at https://hotel.example' });
   for (const theme of ['dark', 'light']) {
     const v = await appTab();
     await v.size(1280, 800);

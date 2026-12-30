@@ -374,6 +374,7 @@ async function syncAccountNow(a, sync) {
   const profile = { privateKey: sync.profile.privateKey, organizations: (sync.profile.organizations || []).map(({ id, key }) => ({ id, key })) };
   await local.set({ [`${p}profile`]: profile, [`${p}ids`]: ids, [`${p}eq`]: eq, ...Object.fromEntries(sync.ciphers.map((c) => [`${p}c:${c.id}`, c])) });
   await setList(a, items);
+  await local.set({ [`${p}full`]: { folders: sync.folders || [], collections: sync.collections || [], sends: sync.sends || [], profile: { ...sync.profile }, ciphers: sync.ciphers || [], at: Date.now() } });
   await patchAccountsUnlocked(a.id, { lastSync: Date.now() });
   await loadEquiv();
 }
@@ -887,6 +888,23 @@ const siteIcon = (i) => {
 };
 const launchable = (i) => (i.uris || []).map((u) => (/^https?:\/\//i.test(u) ? u : /^[\w-]+(\.[\w-]+)+/.test(u) ? `https://${u}` : null)).find(Boolean);
 let openMenu = null; // the card menu that's open
+// The Type filter: null shows logins (and the page's suggestions); 1–5 shows that kind of item. The other kinds come from
+// the vault's whole (still encrypted) copy, decrypted here only while the popup is open.
+let typeFilter = null, others = null, othersAt = 0;
+const TYPE_INFO = { 1: ['Logins', 'Login', 'globe', '#4285f4'], 3: ['Cards', 'Card', 'card', '#34a853'], 4: ['Identities', 'Identity', 'idcard', '#ea4335'],
+  2: ['Secure notes', 'Note', 'note', '#f9ab00'], 5: ['SSH keys', 'SSH key', 'terminal', '#9334e6'] };
+async function loadOthers() {
+  if (others && Date.now() - othersAt < 30e3) return others;
+  const V = await import('./vault.js');
+  const all = [];
+  for (const a of unlocked()) {
+    const saved = await V.savedSync(a);
+    if (saved) all.push(...(await V.openSync({ ...saved, ciphers: saved.ciphers.filter((c) => c.type !== 1) }, keys[a.id], a.id)).items);
+  }
+  others = { V, items: all.filter((i) => !i.deleted && !i.archived && i.type !== 1) };
+  othersAt = Date.now();
+  return others;
+}
 const closeMenus = () => { if (openMenu) openMenu.hidden = true; openMenu = null; };
 const menuItem = (label, word, onclick) => h('button', { type: 'button', className: 'mi', 'data-label': label, 'aria-label': label, onclick: (e) => { closeMenus(); onclick(e); } }, word);
 const toggleMenu = (m) => (e) => { e.stopPropagation(); const was = !m.hidden; closeMenus(); if (!was) { m.hidden = false; openMenu = m; } };
@@ -939,6 +957,8 @@ function vaultView() {
   const section = (title, count, sub, rows) => h('section', { className: 'sect' }, h('h2', {}, h('span', {}, title), h('span', { className: 'count' }, String(count))), sub, ...rows);
   const draw = () => {
     closeMenus();
+    paintChip();
+    if (typeFilter && typeFilter !== 1) return drawOthers();
     const s = q.value.trim().toLowerCase();
     here = pageUrl ? bw.forSite(vault, pageUrl, (i) => equiv.get(i.a), rank, st.used) : [];
     const scoped = here.length > 0 && !wide; // a site with logins: search those first, the whole vault on request
@@ -962,6 +982,80 @@ function vaultView() {
     } else out.push(section('All items', items.length, context, shown.map(card)));
     list.replaceChildren(...out);
   };
+  // --- the Type filter -------------------------------------------------------------------------------------------------
+  const chipIcon = h('span', { className: 'tile' }), chipLabel = h('span', {});
+  const typeMenu = h('div', { className: 'typepop', hidden: true, role: 'menu', onclick: (e) => e.stopPropagation() });
+  const chip = h('button', { type: 'button', className: 'typechip', 'aria-haspopup': 'menu', title: 'Show one kind of item', onclick: (e) => { e.stopPropagation(); const was = !typeMenu.hidden; closeMenus(); if (!was) { placeMenu(); typeMenu.hidden = false; openMenu = typeMenu; paintMenu(); } } },
+    chipIcon, chipLabel, h('span', { className: 'chev' }, '⌄'));
+  const clearChip = h('button', { type: 'button', className: 'typeclear', title: 'Show logins again', 'aria-label': 'Clear the type filter', onclick: () => { typeFilter = null; draw(); } }, '×');
+  // The menu sits outside the frosted header (Chrome draws what's inside one as part of its frosting), under the chip.
+  function placeMenu() {
+    const c = chip.getBoundingClientRect?.(), box = app.getBoundingClientRect?.();
+    if (c && box) typeMenu.style.cssText = `top:${Math.round(c.bottom - box.top + 6)}px;left:${Math.round(c.left - box.left)}px`;
+  }
+  function paintChip() {
+    const t = TYPE_INFO[typeFilter];
+    chipIcon.replaceChildren(icon(t ? t[2] : 'filter'));
+    chipIcon.style.cssText = t ? `--c:${t[3]}` : '';
+    chipLabel.textContent = t ? t[0] : 'Type';
+    chip.className = `typechip${t ? ' on' : ''}`;
+    clearChip.hidden = !t;
+  }
+  async function paintMenu() {
+    const counts = { 1: vault.length };
+    const opt = (t) => {
+      const [label, , ic, color] = TYPE_INFO[t];
+      return h('button', { type: 'button', role: 'menuitemradio', className: `typeopt${typeFilter === t ? ' on' : ''}`, onclick: () => { typeFilter = typeFilter === t ? null : t; closeMenus(); draw(); } },
+        h('span', { className: 'tile', style: `--c:${color}` }, icon(ic)), h('span', { className: 'tl' }, label),
+        h('span', { className: 'tc' }, counts[t] == null ? '…' : String(counts[t])), h('span', { className: 'tick' }, typeFilter === t ? '✓' : ''));
+    };
+    const paint = () => typeMenu.replaceChildren(h('p', { className: 'typehead' }, 'Show'), ...[1, 3, 4, 2, 5].map(opt));
+    paint();
+    const o = await loadOthers().catch(() => null);
+    for (const t of [2, 3, 4, 5]) counts[t] = o ? o.items.filter((i) => i.type === t).length : 0;
+    if (!typeMenu.hidden) paint();
+  }
+  const otherCard = (i, V, F) => {
+    const t = TYPE_INFO[i.type], sub = V.subtitle(i);
+    const copies = [];
+    const add = (label, value) => value && copies.push(menuItem(`Copy ${label}`, label, (e) => copy(e.target, value).then(() => status(`${label[0].toUpperCase()}${label.slice(1)} copied`)).catch(() => status('Couldn\'t copy'))));
+    if (!i.reprompt) {
+      if (i.type === 3) { add('number', i.card.number); add('security code', i.card.code); add('name on card', i.card.cardholderName); if (i.card.expMonth || i.card.expYear) add('expiry', `${String(i.card.expMonth || '').padStart(2, '0')}/${i.card.expYear || ''}`); }
+      if (i.type === 4) { const d = i.identity; add('name', ['firstName', 'middleName', 'lastName'].map((k) => d[k]).filter(Boolean).join(' ')); add('email', d.email); add('phone', d.phone); add('address', [d.address1, d.address2, d.city, d.state, d.postalCode, d.country].filter(Boolean).join(', ')); }
+      if (i.type === 2) add('note', i.notes);
+      if (i.type === 5) { add('public key', i.ssh.publicKey); add('fingerprint', i.ssh.fingerprint); add('private key', i.ssh.privateKey); }
+      for (const f of i.fields.filter((x) => x.value && x.type !== 3).slice(0, 4)) add(f.name || 'field', f.value);
+    }
+    const copyMenu = h('div', { className: 'pop', hidden: true, onclick: (e) => e.stopPropagation() }, ...copies);
+    const more = h('div', { className: 'pop', hidden: true, onclick: (e) => e.stopPropagation() },
+      menuItem('Open in the full vault', 'open', () => { chrome.runtime.sendMessage({ wardenOpen: `view=type&type=${i.type}&item=${i.a}:${i.id}` }).catch(() => {}); window.close(); }));
+    const canFill = (i.type === 3 || i.type === 4) && !i.reprompt && tab?.id && /^https?:/i.test(pageUrl || '');
+    return h('div', { className: 'row card' },
+      h('span', { className: 'site tile big', style: `--c:${t[3]}` }, icon(t[2])),
+      h('div', { className: 'info' }, h('b', { title: i.name }, i.name || '(no name)'), h('small', {}, h('span', { className: 'who' }, i.reprompt ? 'Asks for your master password' : sub || t[1]), multi && vaultTag(i.a))),
+      h('div', { className: 'actions' },
+        canFill && h('button', { className: 'fill', title: `Fill into ${host}`, onclick: async () => {
+          const res = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: F.fillForm, args: [F.valuesOf(i)] }).catch((e) => (status(e.message), []));
+          if (res.reduce((n, x) => n + (x.result || 0), 0)) window.close(); else status('No matching fields on this page');
+        } }, 'Fill'),
+        copies.length && h('span', { className: 'anchor' }, iconBtn('copy', 'Copy', 'copy', toggleMenu(copyMenu)), copyMenu),
+        h('span', { className: 'anchor' }, iconBtn('more', 'More', 'more', toggleMenu(more)), more)));
+  };
+  async function drawOthers() {
+    const t = TYPE_INFO[typeFilter], want = typeFilter;
+    q.placeholder = `Search ${t[0].toLowerCase()}`;
+    list.replaceChildren(h('p', { className: 'context' }, 'Opening…'));
+    const [o, F] = await Promise.all([loadOthers().catch(() => null), import('./formfill.js')]);
+    if (typeFilter !== want) return;
+    const s = q.value.trim().toLowerCase();
+    const items = (o?.items || []).filter((i) => i.type === want && (!s || o.V.haystack(i).includes(s)));
+    const shown = items.slice(0, 50);
+    const sub = h('p', { className: 'context' }, !o ? 'Couldn\'t open them; sync and try again'
+      : items.length ? `${items.length} ${items.length === 1 ? t[1].toLowerCase() : t[0].toLowerCase()}${s ? ` matching “${q.value.trim()}”` : ''}${items.length > 50 ? ', first 50 shown' : ''}`
+        : s ? `No ${t[0].toLowerCase()} matching “${q.value.trim()}”` : `No ${t[0].toLowerCase()} yet. Add them in the full vault.`);
+    list.replaceChildren(section(t[0], items.length, sub, shown.map((i) => otherCard(i, o.V, F))));
+  }
+
   const last = Math.min(...unlocked().map((a) => a.lastSync || 0));
   const ago = last ? Math.round((Date.now() - last) / 60e3) : null;
   const syncWord = h('span', { className: 'sr' }, syncing ? 'syncing…' : 'sync');
@@ -990,7 +1084,9 @@ function vaultView() {
           h('button', { type: 'button', className: 'me', 'data-initials': initials(me), title: multi ? `Your vaults (${accounts.length})` : 'Your vault', 'aria-label': multi ? `Your vaults (${accounts.length})` : 'Your vault', onclick: accountsView },
             h('span', { className: 'sr' }, multi ? `Vaults (${accounts.length})` : 'Vaults')))),
       h('div', { className: 'searchrow' }, q, syncBtn),
+      h('div', { className: 'filterrow' }, chip, clearChip),
       stillLocked > 0 && h('div', { className: 'lockednote' }, icon('lock'), h('span', {}, `${stillLocked === 1 ? 'A vault is' : `${stillLocked} vaults are`} locked`), h('button', { className: 'link', onclick: unlockView }, `${stillLocked} locked`))),
+    typeMenu,
     h('main', { className: 'scroll' }, list, h('p', { id: 'status', className: 'err' })),
     tabs('Vault'));
   draw();
