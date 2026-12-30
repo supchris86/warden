@@ -7,7 +7,7 @@ runs on every Pebble.
 Pebble  ──AppMessage──▶  phone (PebbleKit JS)  ──HTTPS over Tailscale──▶  Home Assistant  ──HASS.Agent──▶  PC
 ```
 
-**On the watch:** Unlock vault · Sign-in code · Lock PC + vault · Vaultwarden (running, version, last backup, PC state) · Back up
+**On the watch:** once you add your two-step key, the home screen opens with the **Authenticator**: the live code, the seconds left and a bar, with a short buzz each time a new code starts. Below it: Unlock vault · Lock PC + vault · Vaultwarden (running, version, last backup, PC state) · Back up
 now · Auto-lock on/off. Unlocking asks for a short code you key in with Up/Down/Select. A double vibe and an opening
 padlock mean done; a long vibe means it didn't work, with the reason.
 
@@ -28,7 +28,7 @@ which it gets from your phone.
 | Where | What |
 | --- | --- |
 | Watch | The code length, and your Vaultwarden two-step key if you add one (in the watch's app storage). |
-| Phone (Pebble app settings) | Your Home Assistant address and the webhook ID. The two-step key goes straight to the watch and isn't kept on the phone. |
+| Phone (Pebble app settings) | Your Home Assistant address, the webhook ID and the two-step key (so it's sent to the watch again each time Wrist Key starts: a watch that missed it, or a reinstall, gets it back). |
 | Home Assistant `secrets.yaml` | The webhook ID and the unlock code. |
 | PC | Your Bitwarden master password, encrypted with Windows DPAPI (only your Windows account can read it). |
 
@@ -71,8 +71,10 @@ To revoke the watch, change `wrist_key_webhook`. To remove the password, delete 
 
 ### 3. Watch
 
-Install `wrist-key.pbw` (from the draft release) with the Pebble app, open its **Settings**, and enter your Home
-Assistant Tailscale address, the webhook ID and how many digits your code has.
+Install `wrist-key.pbw` (from the draft release) with the Pebble app, open its **Settings** (a page in Warden's look:
+Geist, slate and cyan), and enter your Home Assistant Tailscale address, the webhook ID, how many digits your code has
+and, if you like, your two-step key. The settings page is `config/settings.html`; `config/build.py` puts it into
+`src/pkjs/config.js`.
 
 ## How an action works
 

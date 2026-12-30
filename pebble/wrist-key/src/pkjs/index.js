@@ -3,8 +3,7 @@
  * Assistant writes to /local/wrist-key/<webhook id>.json (webhooks can't send data back themselves).
  * Copyright (C) 2026 supchris86. Licensed under the GNU GPL v3.
  */
-var Clay = require('./clay');
-var clay = new Clay(require('./config'), null, { autoHandleEvents: false });
+var configPage = require('./config');
 
 function settings() {
   try { return JSON.parse(localStorage.getItem('wk') || '{}'); } catch (e) { return {}; }
@@ -88,7 +87,11 @@ function act(action, code) {
 
 Pebble.addEventListener('ready', function () {
   var s = settings();
-  send({ CODE_LEN: s.codeLen === undefined ? 4 : s.codeLen, READY: 1 });
+  var hello = { CODE_LEN: s.codeLen === undefined ? 4 : s.codeLen, READY: 1 };
+  // The two-step key again on every launch: a watch that missed it (the app wasn't open when you saved) gets it now.
+  var key = s.totp ? base32(s.totp) : null;
+  if (key && key.length) hello.TOTP_SECRET = key;
+  send(hello);
   if (s.url && s.hook) act('status');
 });
 
@@ -98,29 +101,21 @@ Pebble.addEventListener('appmessage', function (e) {
 });
 
 Pebble.addEventListener('showConfiguration', function () {
-  var s = settings();
-  // Fill the form with what's saved (Clay keeps its own copy too).
-  try {
-    var c = JSON.parse(localStorage.getItem('clay-settings') || '{}');
-    if (s.url) c.HA_URL = s.url; if (s.hook) c.WEBHOOK = s.hook; if (s.codeLen !== undefined) c.CODE_LEN = String(s.codeLen);
-    localStorage.setItem('clay-settings', JSON.stringify(c));
-  } catch (e) {}
-  Pebble.openURL(clay.generateUrl());
+  Pebble.openURL(configPage(settings()));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
-  if (!e || !e.response) return;
-  var v = clay.getSettings(e.response, false);
-  function val(k) { return v[k] && v[k].value !== undefined ? v[k].value : v[k]; }
-  var s = { url: String(val('HA_URL') || '').trim(), hook: String(val('WEBHOOK') || '').trim(), codeLen: parseInt(val('CODE_LEN') || '4', 10) || 0 };
-  localStorage.setItem('wk', JSON.stringify(s));
+  if (!e || !e.response || e.response === 'CANCELLED') return;
+  var v;
+  try { v = JSON.parse(decodeURIComponent(e.response)); } catch (err) { return; }
+  var old = settings();
+  var s = { url: String(v.url || '').trim(), hook: String(v.hook || '').trim(), codeLen: parseInt(v.codeLen, 10) || 0, totp: old.totp || '' };
   var msg = { CODE_LEN: s.codeLen };
-  var key = base32(val('TOTP_TEXT'));
-  // The key goes to the watch and isn't kept on the phone; the form shows it blank next time.
-  if (key && key.length) msg.TOTP_SECRET = key;
-  else if (val('TOTP_REMOVE') === true || val('TOTP_REMOVE') === 'true') msg.TOTP_CLEAR = 1;
-  else if (key === null) msg.RESULT_TEXT = "That two-step key isn't valid";
-  try { var c = JSON.parse(localStorage.getItem('clay-settings') || '{}'); delete c.TOTP_TEXT; delete c.TOTP_REMOVE; localStorage.setItem('clay-settings', JSON.stringify(c)); } catch (err) {}
+  var key = base32(v.totp);
+  if (key && key.length) { s.totp = String(v.totp).trim(); msg.TOTP_SECRET = key; }
+  else if (v.totpRemove) { s.totp = ''; msg.TOTP_CLEAR = 1; }
+  localStorage.setItem('wk', JSON.stringify(s));
+  localStorage.removeItem('clay-settings'); // from the old settings page
   send(msg);
   if (s.url && s.hook) act('status');
 });

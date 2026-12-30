@@ -49,7 +49,7 @@ static Window *s_totp_win;
 static Layer *s_totp_layer;
 static uint8_t s_totp_key[MAX_TOTP_KEY];
 static int s_totp_len;               // 0 = not set up
-static char s_totp_buf[8];
+static char s_totp_buf[16];
 
 // ----- talking to the phone -----
 
@@ -262,18 +262,27 @@ static void totp_draw(Layer *layer, GContext *ctx) {
                      GRect(inset, by + 10, b.size.w - 2 * inset, 24), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
 }
 
-static void totp_tick(struct tm *t, TimeUnits u) { if (s_totp_layer) layer_mark_dirty(s_totp_layer); }
+// One second tick for the whole app while a two-step key is set: the home screen's card and the code screen count
+// down, and the watch buzzes once when a new code starts (only while one of them is on screen).
+static void totp_tick(struct tm *t, TimeUnits u) {
+  if (s_totp_layer) layer_mark_dirty(s_totp_layer);
+  Window *top = window_stack_get_top_window();
+  if (s_menu && top == s_menu_win) layer_mark_dirty(menu_layer_get_layer(s_menu));
+  if (s_totp_len && time(NULL) % 30 == 0 && (top == s_menu_win || top == s_totp_win)) vibes_short_pulse();
+}
+static void totp_ticking(void) {
+  if (s_totp_len) tick_timer_service_subscribe(SECOND_UNIT, totp_tick);
+  else tick_timer_service_unsubscribe();
+}
 
 static void totp_load(Window *w) {
   Layer *root = window_get_root_layer(w);
   s_totp_layer = layer_create(layer_get_bounds(root));
   layer_set_update_proc(s_totp_layer, totp_draw);
   layer_add_child(root, s_totp_layer);
-  tick_timer_service_subscribe(SECOND_UNIT, totp_tick);
   light_enable_interaction();
 }
 static void totp_unload(Window *w) {
-  tick_timer_service_unsubscribe();
   layer_destroy(s_totp_layer); s_totp_layer = NULL;
   memset(s_totp_buf, 0, sizeof s_totp_buf);
 }
@@ -285,10 +294,54 @@ static void totp_load_key(void) {
 
 enum { ROW_UNLOCK, ROW_CODE, ROW_LOCK, ROW_STATUS, ROW_BACKUP, ROW_AUTOLOCK, ROW_COUNT };
 
+// Once the two-step key is set, the authenticator is the home screen's first row (a card with the live code) and the
+// other options follow it; before that, "Sign-in code" sits second and says to set it up.
+static const int s_order_plain[] = { ROW_UNLOCK, ROW_CODE, ROW_LOCK, ROW_STATUS, ROW_BACKUP, ROW_AUTOLOCK };
+static const int s_order_code[] = { ROW_CODE, ROW_UNLOCK, ROW_LOCK, ROW_STATUS, ROW_BACKUP, ROW_AUTOLOCK };
+static int row_at(int i) { return (s_totp_len ? s_order_code : s_order_plain)[i]; }
+#define CARD_H PBL_IF_ROUND_ELSE(92, 84)
+
 static uint16_t menu_rows(MenuLayer *m, uint16_t s, void *c) { return ROW_COUNT; }
+static int16_t menu_height(MenuLayer *m, MenuIndex *i, void *c) {
+  if (s_totp_len && row_at(i->row) == ROW_CODE) return CARD_H;
+  return PBL_IF_ROUND_ELSE(menu_layer_is_index_selected(m, i) ? MENU_CELL_ROUND_FOCUSED_SHORT_CELL_HEIGHT : MENU_CELL_ROUND_UNFOCUSED_TALL_CELL_HEIGHT, 44);
+}
+
+// The authenticator card: its name, the code in large digits and the time left as a bar (red for the last five seconds).
+static void draw_code_card(GContext *ctx, const Layer *cell) {
+  GRect b = layer_get_bounds(cell);
+  bool hi = menu_cell_layer_is_highlighted(cell);
+  GColor ink = hi ? GColorWhite : GColorBlack;
+  int inset = PBL_IF_ROUND_ELSE(30, 8);
+  time_t now = time(NULL);
+  int left = 30 - (int)(now % 30);
+  uint32_t code = totp_code(s_totp_key, s_totp_len, (uint64_t)now / 30, 6);
+  char buf[16];
+  snprintf(buf, sizeof buf, "%03lu %03lu", (unsigned long)(code / 1000), (unsigned long)(code % 1000));
+  graphics_context_set_text_color(ctx, hi ? GColorWhite : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+  graphics_draw_text(ctx, "Authenticator", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), GRect(inset, 2, b.size.w - 2 * inset, 18),
+                     GTextOverflowModeFill, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft), NULL);
+  graphics_context_set_text_color(ctx, ink);
+  graphics_draw_text(ctx, buf, fonts_get_system_font(FONT_KEY_LECO_32_BOLD_NUMBERS), GRect(0, 18, b.size.w, 40),
+                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  int bw = b.size.w - 2 * PBL_IF_ROUND_ELSE(44, 14), bx = (b.size.w - bw) / 2, by = 62;
+  graphics_context_set_stroke_color(ctx, ink);
+  graphics_context_set_fill_color(ctx, hi ? PBL_IF_COLOR_ELSE(GColorPictonBlue, GColorBlack) : PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
+  graphics_fill_rect(ctx, GRect(bx, by, bw, 6), 3, GCornersAll);
+#ifndef PBL_COLOR
+  graphics_draw_round_rect(ctx, GRect(bx, by, bw, 6), 3);
+#endif
+  graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(left <= 5 ? GColorRed : (hi ? GColorWhite : GColorTiffanyBlue), ink));
+  graphics_fill_rect(ctx, GRect(bx, by, bw * left / 30, 6), 3, GCornersAll);
+  char secs[8];
+  snprintf(secs, sizeof secs, "%ds", left);
+  graphics_context_set_text_color(ctx, hi ? GColorWhite : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+  graphics_draw_text(ctx, secs, fonts_get_system_font(FONT_KEY_GOTHIC_14), GRect(b.size.w - inset - 30, 2, 30, 18), GTextOverflowModeFill, GTextAlignmentRight, NULL);
+}
 
 static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *i, void *c) {
-  switch (i->row) {
+  if (s_totp_len && row_at(i->row) == ROW_CODE) { draw_code_card(ctx, cell); return; }
+  switch (row_at(i->row)) {
     case ROW_UNLOCK: menu_cell_basic_draw(ctx, cell, "Unlock vault", "Bitwarden on your PC", NULL); break;
     case ROW_CODE: menu_cell_basic_draw(ctx, cell, "Sign-in code", s_totp_len ? "Vaultwarden two-step" : "Set up on your phone", NULL); break;
     case ROW_LOCK: menu_cell_basic_draw(ctx, cell, "Lock PC + vault", "Lock screen and Bitwarden", NULL); break;
@@ -299,7 +352,7 @@ static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *i, void *c) {
 }
 
 static void menu_select(MenuLayer *m, MenuIndex *i, void *c) {
-  switch (i->row) {
+  switch (row_at(i->row)) {
     case ROW_UNLOCK: start_unlock(); break;
     case ROW_CODE: window_stack_push(s_totp_win, true); break;
     case ROW_LOCK: show_result(true, false, false, "Locking", "Asking Home Assistant"); send_action(ACTION_LOCK, NULL); break;
@@ -315,7 +368,7 @@ static void menu_select(MenuLayer *m, MenuIndex *i, void *c) {
 static void menu_load(Window *w) {
   Layer *root = window_get_root_layer(w);
   s_menu = menu_layer_create(layer_get_bounds(root));
-  menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){ .get_num_rows = menu_rows, .draw_row = menu_draw, .select_click = menu_select });
+  menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){ .get_num_rows = menu_rows, .get_cell_height = menu_height, .draw_row = menu_draw, .select_click = menu_select });
 #ifdef PBL_COLOR
   menu_layer_set_highlight_colors(s_menu, GColorTiffanyBlue, GColorWhite);
 #endif
@@ -339,9 +392,11 @@ static void inbox(DictionaryIterator *it, void *c) {
   if ((t = dict_find(it, MESSAGE_KEY_TOTP_SECRET)) && t->type == TUPLE_BYTE_ARRAY && t->length > 0 && t->length <= MAX_TOTP_KEY) {
     memcpy(s_totp_key, t->value->data, t->length); s_totp_len = t->length;
     persist_write_data(PERSIST_TOTP_KEY, s_totp_key, s_totp_len);
+    totp_ticking();
   }
   if ((t = dict_find(it, MESSAGE_KEY_TOTP_CLEAR)) && t->value->int32) {
     memset(s_totp_key, 0, sizeof s_totp_key); s_totp_len = 0; persist_delete(PERSIST_TOTP_KEY);
+    totp_ticking();
   }
   if (s_totp_layer) layer_mark_dirty(s_totp_layer);
   copy_str(it, MESSAGE_KEY_RUNNING, s_running, sizeof s_running);
@@ -384,8 +439,9 @@ static void demo_step(void *d) {
       window_stack_push(s_status_win, true); break;
     case 6: window_stack_pop(false);
       // RFC 6238's test secret, so the screenshot shows a real-looking code.
-      memcpy(s_totp_key, "12345678901234567890", 20); s_totp_len = 20;
-      window_stack_push(s_totp_win, true); break;
+      memcpy(s_totp_key, "12345678901234567890", 20); s_totp_len = 20; totp_ticking();
+      menu_layer_reload_data(s_menu); menu_layer_set_selected_index(s_menu, MenuIndex(0, 1), MenuRowAlignNone, false); break; // the home screen with the authenticator on top
+    case 7: window_stack_push(s_totp_win, true); break;
     default: return;
   }
   app_timer_register(8000, demo_step, NULL);
@@ -403,6 +459,7 @@ static void init(void) {
   s_totp_win = window_create();
   window_set_window_handlers(s_totp_win, (WindowHandlers){ .load = totp_load, .unload = totp_unload });
   totp_load_key();
+  totp_ticking();
   s_status_win = window_create();
   window_set_window_handlers(s_status_win, (WindowHandlers){ .load = status_load, .unload = status_unload });
 
