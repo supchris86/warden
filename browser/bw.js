@@ -214,19 +214,104 @@ export async function ssoStart(server, identifier, redirectUri) {
     code_challenge_method: 'S256', response_mode: 'query', domain_hint: identifier, ssoToken: pick(pj, 'token', 'Token') });
   return { url: `${urls(server).identity}/connect/authorize?${q}`, verifier, state };
 }
-/** Step 2: the code from the redirect, for tokens and the protected vault key (opened with the master password). */
-export async function ssoLogin(server, code, verifier, redirectUri, deviceId) {
+/** Step 2: the code from the redirect, for tokens and how this account's vault key is opened: the master password
+ * (protectedKey), the organization's Key Connector (keyConnectorUrl) or a trusted device (tde). twoFactor: { provider,
+ * value } after a first answer that asked for a 2-step code (the same code is sent again with it, as Bitwarden's apps do). */
+export async function ssoLogin(server, code, verifier, redirectUri, deviceId, twoFactor) {
   const r = await post(`${urls(server).identity}/connect/token`, form({
     grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, scope: 'api offline_access', client_id: 'browser',
-    deviceType: '2', deviceIdentifier: deviceId, deviceName: 'chrome' }), { 'Content-Type': 'application/x-www-form-urlencoded' });
+    deviceType: '2', deviceIdentifier: deviceId, deviceName: 'chrome',
+    ...(twoFactor && { twoFactorToken: twoFactor.value, twoFactorProvider: String(twoFactor.provider), twoFactorRemember: '1' }) }), { 'Content-Type': 'application/x-www-form-urlencoded' });
+  const j = r.json;
   if (!r.ok) {
-    if (pick(r.json, 'TwoFactorProviders2', 'twoFactorProviders2')) throw new Error('Two-step login after single sign-on isn\'t supported yet; log in with your master password');
-    throw fail(r.json, r.status, 'Single sign-on');
+    const providers = pick(j, 'TwoFactorProviders2', 'twoFactorProviders2');
+    if (providers) {
+      const canEmail = '1' in providers, canApp = '0' in providers;
+      if (!canEmail && !canApp) throw new Error('Only authenticator app and email 2-step login are supported');
+      const session = pick(j, 'SsoEmail2faSessionToken', 'ssoEmail2faSessionToken');
+      throw Object.assign(new Error(twoFactor ? 'That code didn\'t work; try again' : 'Two-step login'), { need: '2fa', canEmail, canApp, session,
+        to: providers[1]?.Email || providers[1]?.email, email: pick(j, 'Email', 'email') });
+    }
+    throw fail(j, r.status, 'Single sign-on');
   }
-  const j = r.json, t = tokens(j), email = jwtClaims(t.access).email;
+  const t = tokens(j), email = jwtClaims(t.access).email;
+  const opts = pick(j, 'UserDecryptionOptions', 'userDecryptionOptions') || {};
+  const kc = pick(opts, 'KeyConnectorOption', 'keyConnectorOption');
+  const tde = pick(opts, 'TrustedDeviceOption', 'trustedDeviceOption');
   const protectedKey = j.Key || j.key;
-  if (!protectedKey) throw new Error('Your organization unlocks vaults without a master password (trusted devices or Key Connector), which Warden doesn\'t support yet');
-  return { email, kdf: await prelogin(server, email), protectedKey, tokens: t };
+  const hasMasterPassword = pick(opts, 'HasMasterPassword', 'hasMasterPassword') ?? !!protectedKey;
+  return {
+    email, tokens: t, protectedKey, hasMasterPassword, twoFactorToken: pick(j, 'TwoFactorToken', 'twoFactorToken'),
+    kdf: hasMasterPassword && email ? await prelogin(server, email).catch(() => null) : null,
+    keyConnectorUrl: pick(kc || {}, 'KeyConnectorUrl', 'keyConnectorUrl') || pick(j, 'KeyConnectorUrl', 'keyConnectorUrl') || null,
+    tde: tde ? { adminApproval: !!pick(tde, 'HasAdminApproval', 'hasAdminApproval'), otherDevice: !!pick(tde, 'HasLoginApprovingDevice', 'hasLoginApprovingDevice'),
+      encryptedPrivateKey: pick(tde, 'EncryptedPrivateKey', 'encryptedPrivateKey') || null, encryptedUserKey: pick(tde, 'EncryptedUserKey', 'encryptedUserKey') || null } : null,
+  };
+}
+/** Single sign-on with an emailed 2-step code: asks the server to send it (the session token came with the 2-step answer). */
+export async function ssoSendEmail(server, email, session, deviceId) {
+  const r = await post(`${urls(server).api}/two-factor/send-email-login`, JSON.stringify({ email, ssoEmail2FaSessionToken: session, deviceIdentifier: deviceId }),
+    { 'Content-Type': 'application/json', 'Device-Identifier': deviceId });
+  if (!r.ok) throw fail(r.json, r.status, 'Emailing the code');
+}
+
+// --- Key Connector and trusted devices: organizations that open vaults without a master password ------------------------
+
+/** The master key the organization's Key Connector keeps for this user (asked for with the access token). */
+export async function keyConnectorKey(url, access) {
+  const r = await fetch(`${url.replace(/\/+$/, '')}/user-keys`, { headers: { Authorization: `Bearer ${access}` }, cache: 'no-store', signal: AbortSignal.timeout(30e3) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !pick(j, 'key', 'Key')) throw new Error(`Your organization's Key Connector didn't answer (${r.status})`);
+  return unb64(pick(j, 'key', 'Key'));
+}
+/** The vault key from a master key (Key Connector, or an old-style device approval). */
+export const userKeyFromMasterKey = (protectedKey, mk) => openUserKey(protectedKey, mk);
+/** A device trusted before: its own key (kept in this browser) opens its private key, which opens the vault key. */
+export async function trustedDeviceKey(tde, deviceKey) {
+  const priv = await decrypt(tde.encryptedPrivateKey, deviceKey);
+  const userKey = await rsaDecrypt(tde.encryptedUserKey, priv);
+  if (!isKey(userKey)) throw new Error("This account uses an encryption Warden can't open");
+  return userKey;
+}
+const rsaEncrypt = async (data, spki) => `4.${b64(new Uint8Array(await subtle.encrypt({ name: 'RSA-OAEP' },
+  await subtle.importKey('spki', spki, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['encrypt']), data)))}`;
+const rsaPair = async () => {
+  const kp = await subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-1' }, true, ['encrypt', 'decrypt']);
+  return { spki: new Uint8Array(await subtle.exportKey('spki', kp.publicKey)), pkcs8: new Uint8Array(await subtle.exportKey('pkcs8', kp.privateKey)) };
+};
+/** Remember this device: a new device key (returned, kept in this browser) and key pair, registered with the server so
+ * the next single sign-on here opens the vault straight away. */
+export async function trustDevice(s, deviceId, userKey) {
+  const deviceKey = crypto.getRandomValues(new Uint8Array(64)), pair = await rsaPair();
+  await api(s, `/devices/${encodeURIComponent(deviceId)}/keys`, 'PUT', {
+    encryptedUserKey: await rsaEncrypt(userKey, pair.spki), encryptedPublicKey: await encrypt(pair.spki, userKey), encryptedPrivateKey: await encrypt(pair.pkcs8, deviceKey) });
+  return deviceKey;
+}
+/** Ask another device of yours (or, admin: true, an administrator) to approve this one. Returns what the approval
+ * screen shows and a poll() that resolves to the vault key once approved. */
+export async function askApproval(server, email, deviceId, { admin = false, s, protectedKey } = {}) {
+  const pair = await rsaPair();
+  const accessCode = b64(crypto.getRandomValues(new Uint8Array(19))).replace(/[^A-Za-z0-9]/g, '').slice(0, 25);
+  const body = { email, publicKey: b64(pair.spki), deviceIdentifier: deviceId, accessCode, type: admin ? 2 : 0 };
+  let req;
+  if (admin) req = await api(s, '/auth-requests/admin-request', 'POST', body);
+  else {
+    const r = await post(`${urls(server).api}/auth-requests`, JSON.stringify(body), { 'Content-Type': 'application/json', 'Device-Identifier': deviceId });
+    if (!r.ok) throw fail(r.json, r.status, 'Asking for approval');
+    req = r.json;
+  }
+  const id = pick(req, 'id', 'Id');
+  const poll = async () => {
+    const j = admin ? await api(s, `/auth-requests/${id}`)
+      : await fetch(`${urls(server).api}/auth-requests/${id}/response?code=${encodeURIComponent(accessCode)}`, { headers: CLIENT, cache: 'no-store' }).then((x) => x.json()).catch(() => ({}));
+    if (pick(j, 'requestApproved', 'RequestApproved') === false) throw new Error('The request was denied');
+    const key = pick(j, 'key', 'Key');
+    if (!key || !pick(j, 'requestApproved', 'RequestApproved')) return null;
+    const plain = await rsaDecrypt(key, pair.pkcs8);
+    // older approvals send the master key (and its hash) instead of the vault key
+    return pick(j, 'masterPasswordHash', 'MasterPasswordHash') ? openUserKey(protectedKey, plain) : plain;
+  };
+  return { id, publicKey: pair.spki, poll };
 }
 
 async function openUserKey(protectedKey, mk) {

@@ -48,7 +48,7 @@ async function addUser(email, password, kdf, { v2 = !!process.env.V2, ...more } 
   const mk = await bw.makeMasterKey(password, email, kdf), key = v2 ? v2Key() : crypto.getRandomValues(new Uint8Array(64));
   const rsa = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-1' }, true, ['encrypt', 'decrypt']);
   const user = { email, kdf, key, hash: await bw.passwordHash(mk, password), protectedKey: await bw.encrypt(key, await bw.stretch(mk)),
-    privateKey: await (v2 ? (x) => b7(cose.wrapKey(x, key)) : (x) => bw.encrypt(x, key))(new Uint8Array(await crypto.subtle.exportKey('pkcs8', rsa.privateKey))), ciphers: new Map(), domains: {}, orgs: [], publicKey: rsa.publicKey, ...more };
+    privateKey: await (v2 ? (x) => b7(cose.wrapKey(x, key)) : (x) => bw.encrypt(x, key))(new Uint8Array(await crypto.subtle.exportKey('pkcs8', rsa.privateKey))), ciphers: new Map(), domains: {}, orgs: [], publicKey: rsa.publicKey, mk, ...more };
   users.set(email, user);
   return user;
 }
@@ -98,6 +98,7 @@ async function fromClient(user, j) {
 async function vaultServer(q, r) {
   const text = await body(q), path = new URL(q.url, 'http://x').pathname;
   const send = (status, j) => { r.writeHead(status, { 'Content-Type': 'application/json' }); r.end(j === undefined ? '' : JSON.stringify(j)); };
+  if (path === '/favicon.ico') return send(404);
   if (path.startsWith('/icons/')) return send(404); // website icons, not vault requests: not counted
   server.log.push(`${q.method} ${path}`);
   const snapshot = path === '/api/sync' && users.get(JSON.parse(Buffer.from((q.headers.authorization || '').split('.')[1] || 'e30', 'base64url')).sub);
@@ -121,8 +122,17 @@ async function vaultServer(q, r) {
     const f = new URLSearchParams(text), user = users.get(server.ssoUser);
     const ok = f.get('code') === 'sso-code' && nodeCrypto.createHash("sha256").update(f.get("code_verifier")).digest("base64url") === server.sso?.challenge;
     if (!ok) return send(400, { error: 'invalid_grant' });
-    return send(200, { access_token: jwt(user.email), refresh_token: jwt(user.email), expires_in: 3600, Key: user.protectedKey });
+    if (server.ssoTwoFactor && !(f.get('twoFactorToken') === '123456' && f.get('twoFactorProvider') === '0')) return send(400, { TwoFactorProviders2: { 0: null } });
+    const how = server.ssoMode === 'kc' ? { UserDecryptionOptions: { HasMasterPassword: false, KeyConnectorOption: { KeyConnectorUrl: `${VAULT}/kc` } } }
+      : server.ssoMode === 'tde' ? { UserDecryptionOptions: { HasMasterPassword: false, TrustedDeviceOption: { HasAdminApproval: true, HasLoginApprovingDevice: true,
+        ...(user.trusted && { EncryptedPrivateKey: user.trusted.encryptedPrivateKey, EncryptedUserKey: user.trusted.encryptedUserKey }) } } } : {};
+    return send(200, { access_token: jwt(user.email), refresh_token: jwt(user.email), expires_in: 3600, ...(server.ssoMode !== 'tde' && { Key: user.protectedKey }), ...how });
   }
+  // Key Connector, and approving a new device (trusted devices)
+  if (path === '/kc/user-keys') return q.headers.authorization === `Bearer ${jwt(server.ssoUser)}` ? send(200, { key: bw.b64(users.get(server.ssoUser).mk) }) : send(401, {});
+  if (path === '/api/auth-requests' && q.method === 'POST') { server.authReq = { id: 'ar1', ...JSON.parse(text) }; return send(200, { id: 'ar1' }); }
+  if (path === '/api/auth-requests/ar1/response') return new URL(q.url, 'http://x').searchParams.get('code') === server.authReq?.accessCode
+    ? send(200, { id: 'ar1', requestApproved: server.authReq.key ? true : null, key: server.authReq.key || null }) : send(404, {});
   if (path === '/identity/connect/token') {
     const f = new URLSearchParams(text);
     if (f.get('grant_type') === 'refresh_token' && !server.expired) return send(200, { access_token: f.get('refresh_token'), expires_in: 3600 });
@@ -161,6 +171,8 @@ async function vaultServer(q, r) {
   // Settings > Account security: devices and the master password
   if (path === '/api/devices') return send(200, { data: [{ id: 'd1', name: 'chrome', type: 2, identifier: server.deviceId, creationDate: '2026-11-02T10:00:00Z' },
     { id: 'd2', name: 'Pixel 9', type: 0, identifier: 'phone', creationDate: '2026-10-01T10:00:00Z' }].filter((d) => !(user.removed || []).includes(d.id)) });
+  const trust = path.match(/^\/api\/devices\/([\w-]+)\/keys$/)?.[1];
+  if (trust && q.method === 'PUT') return user.trusted = { ...JSON.parse(text), device: trust }, send(200);
   const deviceId = path.match(/^\/api\/devices\/([\w-]+)\/deactivate$/)?.[1];
   if (deviceId) return (user.removed ||= []).push(deviceId), send(200);
   if (path === '/api/accounts/password') {
@@ -3565,6 +3577,58 @@ test('popup: with less room than 590px (a zoomed browser) the tabbed screens fit
   assert.ok(fit.navBottom <= 480, `the tabs stay in the window (${fit.navBottom})`);
   await button(p, 'Settings');
   assert.equal(await p.eval(() => document.getElementById('app').getBoundingClientRect().height), 480, 'other tabs too');
+  await p.close();
+});
+
+test('sign-in options: single sign-on with a 2-step code, Key Connector, and a trusted device approved from another device', async () => {
+  const ssoWindow = async (email, ident = 'acme') => {
+    const p = await popupTab();
+    await p.eval(async (d) => chrome.storage.session.set({ loginDraft: { ...d, at: Date.now() } }), { server: VAULT, email });
+    await p.close();
+    const w = await b.open(`${b.base}popup.html#login=sso`);
+    await shows(w, 'Use single sign-on');
+    await w.eval((x) => { document.querySelector('input[aria-label="SSO identifier"]').value = x; document.querySelector('form.login').requestSubmit(); }, ident);
+    return w;
+  };
+  const vaultsOf = async (email) => { const p = await popupTab(); const l = (await storage(p, 'local')).accounts.filter((a) => a.email === email); await p.close(); return l; };
+  // Key Connector, behind a 2-step code
+  const kc = await addUser('kc@site.example', 'kc pass', { kdf: 0, kdfIterations: 5000 });
+  Object.assign(server, { ssoUser: kc.email, ssoMode: 'kc', ssoTwoFactor: true });
+  let w = await ssoWindow(kc.email);
+  await shows(w, 'authenticator app', 20e3);
+  await w.eval(() => { document.querySelector('input[aria-label="Code"]').value = '000000'; document.querySelector('form.login').requestSubmit(); });
+  await shows(w, 'didn\'t work');
+  await w.eval(() => { document.querySelector('input[aria-label="Code"]').value = '123456'; document.querySelector('form.login').requestSubmit(); });
+  await shows(w, 'Vault added', 20e3);
+  await w.close().catch(() => {});
+  let [acc] = await vaultsOf(kc.email);
+  assert.deepEqual([acc.sso, acc.keyConnector], ['acme', `${VAULT}/kc`]);
+  // trusted devices: a new device is approved from another one, then remembered
+  const td = await addUser('tde@site.example', 'tde pass', { kdf: 0, kdfIterations: 5000 });
+  Object.assign(server, { ssoUser: td.email, ssoMode: 'tde', ssoTwoFactor: false, authReq: null });
+  w = await ssoWindow(td.email);
+  await shows(w, 'isn\'t trusted yet', 20e3);
+  await button(w, 'Approve from your other device');
+  await shows(w, 'Waiting for approval');
+  await until('the request', async () => server.authReq?.publicKey);
+  const pub = await crypto.subtle.importKey('spki', bw.unb64(server.authReq.publicKey), { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['encrypt']);
+  server.authReq.key = `4.${bw.b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, pub, td.key)))}`;
+  await shows(w, 'Vault added', 20e3);
+  await w.close().catch(() => {});
+  assert.ok(td.trusted?.encryptedUserKey, 'the device is registered as trusted');
+  [acc] = await vaultsOf(td.email);
+  assert.equal(acc.trusted, true);
+  // the next sign-in on this trusted device opens the vault straight away
+  server.authReq = null;
+  w = await ssoWindow(td.email);
+  await shows(w, 'Vault added', 20e3);
+  assert.equal(server.authReq, null, 'no approval asked for');
+  await w.close().catch(() => {});
+  Object.assign(server, { ssoMode: null, ssoTwoFactor: false });
+  // the tests after this one expect the vaults they made: the two from single sign-on go again
+  const p = await popupTab();
+  await p.eval(async (gone) => { const { accounts } = await chrome.storage.local.get('accounts'); const out = accounts.filter((a) => gone.includes(a.email));
+    await chrome.storage.local.set({ accounts: accounts.filter((a) => !gone.includes(a.email)) }); await chrome.storage.session.remove(out.flatMap((a) => [`${a.id}:key`, `${a.id}:list`])); }, [kc.email, td.email]);
   await p.close();
 });
 

@@ -106,8 +106,12 @@ its more menu. Search works inside the chosen type; × clears it.
   (the toolbar popup closes when another tab takes the focus). A passkey is asked for in a tab of your server's web
   vault, because a passkey only answers its own site; it has to be one set up with encryption in the web vault
   (Settings > Security > Login with passkey), so it opens your vault without the master password. Single sign-on asks
-  for your organization's SSO identifier, opens its sign-in page in a tab, then asks for your master password, which
-  still locks the vault (organizations using trusted devices or Key Connector aren't supported). Your server has to
+  for your organization's SSO identifier, opens its sign-in page in a tab, asks for a 2-step code if your account has
+  one (authenticator app or email), then opens the vault the way your organization does it: with your master password;
+  with the organization's **Key Connector** (no master password); or as a **trusted device**: a new device is approved
+  from another device of yours (compare the fingerprint phrase), by an administrator, or with your master password, and
+  **Remember this device** lets the next single sign-on here open the vault straight away. A vault without a master
+  password unlocks with **Unlock with single sign-on** on the lock screen (or a PIN or Windows Hello). Your server has to
   offer them: Bitwarden does; on Vaultwarden, single sign-on needs it turned on (SSO_ENABLED) and passkey login a
   version that has it.
 
@@ -262,6 +266,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.6.0 | Single sign-on with a **2-step code**, **Key Connector** and **trusted devices** (approve from another device or by an administrator, Remember this device); Unlock with single sign-on on the lock screen |
 | 0.5.1 | The popup fits a zoomed browser: the tabs stay at the bottom and only the list scrolls, instead of the whole window |
 | 0.5.0 | **Log in with passkey** (WebAuthn with PRF: opens the vault without the master password) and **Use single sign-on** (your organization's sign-in page, then the master password) on the login screen |
 | 0.4.1 | **Fill assist**: built-in rules for sign-in pages (Google, Microsoft, Apple, Amazon, GitHub and more), including their 2-step code fields |

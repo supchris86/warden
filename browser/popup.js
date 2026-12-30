@@ -522,24 +522,106 @@ async function altLoginView(kind) {
     });
     chrome.tabs.remove(tab.id).catch(() => {});
     chrome.windows.getCurrent?.().then((w) => chrome.windows.update(w.id, { focused: true })).catch(() => {});
-    const r = await bw.ssoLogin(d.server, code, verifier, redirect, st.deviceId);
-    masterStep({ ...r, email: r.email || d.email });
+    await afterCode(id, code, verifier, redirect);
   }); } }, field('SSO identifier', ident), go, err);
-  const masterStep = (r) => {
+
+  // the code from the sign-in page: a 2-step code if the account has one, then whichever way the vault opens
+  const afterCode = async (identifier, code, verifier, redirect, twoFactor) => {
+    let r;
+    try { r = await bw.ssoLogin(d.server, code, verifier, redirect, st.deviceId, twoFactor); } catch (e) {
+      if (e.need !== '2fa') throw e;
+      return codeStep(e, (tf) => afterCode(identifier, code, verifier, redirect, tf));
+    }
+    r = { ...r, email: r.email || d.email };
+    const finish = async (userKey, extra = {}) => {
+      const a = await addLoggedIn(d.server, r.email, { ...r, userKey });
+      await update(a, { sso: identifier, ...extra });
+      await done(a);
+    };
+    if (r.keyConnectorUrl) { // the organization keeps the key that opens the vault
+      const mk = await bw.keyConnectorKey(r.keyConnectorUrl, r.tokens.access);
+      return finish(await bw.userKeyFromMasterKey(r.protectedKey, mk), { keyConnector: r.keyConnectorUrl });
+    }
+    if (r.tde) { // trusted devices: this one, if it was trusted before; else an approval (or the master password)
+      const slot = `tde:${d.server}|${r.email.toLowerCase()}`, dk = (await local.get(slot))[slot];
+      if (dk && r.tde.encryptedPrivateKey && r.tde.encryptedUserKey) {
+        try { return await finish(await bw.trustedDeviceKey(r.tde, bw.unb64(dk)), { trusted: true }); } catch { await local.remove(slot); }
+      }
+      return approvalStep(r, slot, finish);
+    }
+    if (!r.protectedKey) throw new Error('Your organization opens vaults in a way Warden doesn\'t support yet');
+    masterStep(r, finish);
+  };
+  const codeStep = (e, retry) => {
+    let provider = e.canApp ? 0 : 1;
+    const box = h('input', { inputMode: 'numeric', autocomplete: 'one-time-code', required: true, 'aria-label': 'Code' });
+    const btn = h('button', { className: 'primary wide' }, 'Continue'), e2 = h('p', { className: 'err' });
+    const label = h('p', { className: 'muted' });
+    const paintLabel = () => { label.textContent = provider === 0 ? 'Enter the 6-digit code from your authenticator app.' : `Enter the code emailed to ${e.to || 'you'}.`; };
+    const mail = h('button', { type: 'button', className: 'link', hidden: !e.canEmail, onclick: () => run(mail, e2, async () => {
+      await bw.ssoSendEmail(d.server, e.email || d.email, e.session, st.deviceId);
+      provider = 1; paintLabel(); mail.textContent = 'Send a new code'; box.focus();
+    }) }, e.canApp ? 'Email me a code instead' : 'Email me a code');
+    paintLabel();
+    if (/didn't work/.test(e.message)) e2.textContent = e.message;
+    render(title('Two-step login'), label, h('form', { className: 'login', onsubmit: (ev) => { ev.preventDefault(); run(btn, e2, () => retry({ provider, value: box.value.trim() })); } },
+      field('Code', box), btn, mail, e2));
+    if (!e.canApp && e.canEmail) mail.click();
+    box.focus();
+  };
+  const masterStep = (r, finish) => {
     const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
     const btn = h('button', { className: 'primary wide' }, 'Unlock');
     const e2 = h('p', { className: 'err' });
     render(title('Single sign-on'), h('p', { className: 'muted' }, `Signed in as ${r.email}. Your organization keeps your vault locked with your master password: enter it to open it.`),
-      h('form', { className: 'login', onsubmit: (e) => { e.preventDefault(); run(btn, e2, async () => {
-        const userKey = await bw.unlock(pw.value, r.email, r.kdf, r.protectedKey);
-        await done(await addLoggedIn(d.server, r.email, { ...r, userKey }));
-      }); } }, field('Master password', pw), btn, e2));
+      h('form', { className: 'login', onsubmit: (e) => { e.preventDefault(); run(btn, e2, async () => finish(await bw.unlock(pw.value, r.email, r.kdf, r.protectedKey))); } },
+        field('Master password', pw), btn, e2));
     pw.focus();
+  };
+  // A new device of an organization with trusted devices: approved from another device of yours or by an administrator
+  // (Warden shows the fingerprint phrase to compare), or opened with the master password. Then remembered, if ticked.
+  const approvalStep = (r, slot, finish) => {
+    const remember = h('input', { type: 'checkbox', checked: true });
+    const e2 = h('p', { className: 'err' });
+    const trustAndFinish = async (userKey) => {
+      let extra = {};
+      if (remember.checked) {
+        const dk = await bw.trustDevice({ server: d.server, tokens: r.tokens }, st.deviceId, userKey);
+        await local.set({ [slot]: bw.b64(dk) });
+        extra = { trusted: true };
+      }
+      await finish(userKey, extra);
+    };
+    const ask = (admin) => run({}, e2, async () => {
+      const T = await import('./tools.js');
+      const req = await bw.askApproval(d.server, r.email, st.deviceId, { admin, s: { server: d.server, tokens: r.tokens }, protectedKey: r.protectedKey });
+      const phrase = await T.fingerprint(r.email, req.publicKey);
+      let stopped = false;
+      render(title(admin ? 'Admin approval requested' : 'Approve from your other device'),
+        h('p', { className: 'muted' }, admin ? 'Your administrator has been asked to approve this device. This window finishes by itself once they do; you can leave it open.'
+          : 'Open Bitwarden or Warden on a device that\'s logged in, and approve the request there. Check that it shows this fingerprint phrase:'),
+        h('div', { className: 'phrase' }, ...phrase.split('-').map((w) => h('span', {}, w))),
+        h('p', { className: 'context center' }, 'Waiting for approval…'), e2,
+        h('button', { className: 'link', onclick: () => { stopped = true; approvalStep(r, slot, finish); } }, 'Back'));
+      while (!stopped) {
+        let key = null;
+        try { key = await req.poll(); } catch (x) { if (/denied/.test(x.message)) { e2.textContent = x.message; return; } }
+        if (key) return trustAndFinish(key);
+        await new Promise((ok) => setTimeout(ok, admin ? 5000 : 2500));
+      }
+    });
+    render(title('Log in initiated'), h('p', { className: 'muted' }, `Signed in as ${r.email}. This device isn't trusted yet: choose how to open your vault here.`),
+      h('div', { className: 'altlogin' },
+        r.tde.otherDevice ? h('button', { className: 'wide alt', onclick: () => ask(false) }, icon('users'), 'Approve from your other device') : '',
+        r.tde.adminApproval ? h('button', { className: 'wide alt', onclick: () => ask(true) }, icon('shield'), 'Request admin approval') : '',
+        r.protectedKey && r.hasMasterPassword ? h('button', { className: 'wide alt', onclick: () => masterStep(r, (k, extra) => trustAndFinish(k, extra)) }, icon('key'), 'Approve with master password') : ''),
+      h('label', { className: 'check' }, remember, 'Remember this device'), e2);
   };
   render(title('Use single sign-on'), h('p', { className: 'muted' }, `Enter your organization's SSO identifier for ${host}. Its sign-in page opens in a tab.`), form,
     h('button', { className: 'link', onclick: () => window.close() }, 'Cancel'));
   ident.value ||= (await local.get('ssoIdentifier')).ssoIdentifier || '';
   ident.focus();
+  if (d.sso && d.auto) form.requestSubmit?.(); // unlocking a vault that came from single sign-on
 }
 
 function loginView(waiting) {
@@ -728,7 +810,11 @@ function unlockView() {
     field(`Master password${todo.length > 1 ? ' (tried on every locked vault)' : ''}`, pw),
     h('p', { className: 'muted' }, `Locked: ${todo.map((a) => a.label).join(', ')}`),
     h('div', { className: 'inline' }, btn, unlocked().length && h('button', { type: 'button', onclick: vaultView }, 'Skip'), usePin), err);
-  render(title('Warden'), form, pk ? elsewhere() : h('button', { className: 'link', onclick: accountsView }, 'Vaults'));
+  // vaults from single sign-on whose organization opens them without a master password: sign in again to unlock
+  const viaSso = todo.filter((a) => a.sso && (a.keyConnector || a.trusted || !a.protectedKey));
+  const ssoBtns = !pk && viaSso.map((a) => h('button', { type: 'button', className: 'wide alt', onclick: () => openLoginWindow('sso', { server: a.server, email: a.email, sso: a.sso, auto: true }) },
+    icon('users'), viaSso.length > 1 ? `Unlock ${a.label} with single sign-on` : 'Unlock with single sign-on'));
+  render(title('Warden'), form, ssoBtns?.length ? h('div', { className: 'altlogin' }, ...ssoBtns) : '', pk ? elsewhere() : h('button', { className: 'link', onclick: accountsView }, 'Vaults'));
   pw.focus();
   if (pk) fitWindow();
 }
