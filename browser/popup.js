@@ -776,6 +776,24 @@ async function fill(item, confirmed) {
   window.close();
 }
 
+// Autofill and save, as in Bitwarden's extension: a login found by search that isn't saved for this site is filled,
+// and the site is added to its URLs, so it's offered here from then on. The address saved is the page's origin.
+const siteOrigin = () => { try { return /^https?:/i.test(pageUrl || '') ? new URL(pageUrl).origin : null; } catch { return null; } };
+const canSaveSite = (i) => !!siteOrigin() && !!keys[i.a] && i.edit !== false && i.viewPassword !== false && (i.password || i.username);
+async function fillAndSave(i, confirmed) {
+  if (i.reprompt && !confirmed) return repromptView(i, (now) => fillAndSave(now, true));
+  const a = acct(i.a), site = siteOrigin();
+  const full = await loadItem(i);
+  if (!full.uris.includes(site)) {
+    status('Saving the site…');
+    const saved = await saveItem(a, full, { name: full.name, username: full.username, password: full.password, totp: full.totp, notes: full.notes, uris: [...full.uris, site] });
+    if (!saved) return status('Vault locked or removed before the save finished');
+  }
+  const now = vault.find((x) => x.a === i.a && x.id === i.id);
+  if (!now) return status('This login was deleted meanwhile');
+  await fill(now, true);
+}
+
 function totpButton(item) {
   const b = h('button', { className: 'quiet totp', title: 'Copy TOTP code', onclick: async () => {
     const send = async (now = item) => copy(b, (await bw.totp(now.totp)).code);
@@ -812,6 +830,7 @@ function vaultView() {
         i.note && h('button', { className: 'quiet tag', title: 'Has a note: open it', onclick: () => openEdit(i).catch((e) => status(e.message)) }, 'note'))),
     h('div', { className: 'actions' },
       here.includes(i) && h('button', { className: i === top ? 'primary' : '', title: i === top ? 'Fill (Enter)' : 'Fill', onclick: () => fill(i) }, 'Fill'),
+      canSaveSite(i) && h('button', { title: `Fill, and save ${host} to this login so it's offered here next time`, onclick: () => fillAndSave(i).catch((e) => status(e.message)) }, 'Fill & save'),
       i.username && quiet('user', 'Copy username', (e) => copy(e.target, i.username)),
       i.password && i.viewPassword !== false && quiet('pass', 'Copy password',
         (e) => (i.reprompt ? repromptView(i, (now) => copy(e.target, now.password).then(() => status('Password copied'))) : copy(e.target, i.password))),
@@ -957,7 +976,14 @@ function editView(item) {
     field('Password', h('div', { className: 'inline' }, pass,
       h('button', { type: 'button', onclick: () => (pass.type = pass.type === 'password' ? 'text' : 'password') }, 'Show'),
       h('button', { type: 'button', onclick: () => ((pass.value = genPassword()), (pass.type = 'text')) }, 'Gen'))),
-    field('TOTP', totp), field('URLs', uris), field('Notes', notes),
+    field('TOTP', totp), field('URLs', uris),
+    item && siteOrigin() && !item.uris.includes(siteOrigin()) && h('div', { className: 'inline' },
+      h('button', { type: 'button', title: `Add ${siteOrigin()} to the URLs`, onclick: (e) => {
+        const list = uris.value.split('\n').map((u) => u.trim()).filter(Boolean);
+        if (!list.includes(siteOrigin())) uris.value = [...list, siteOrigin()].join('\n');
+        e.target.disabled = true;
+      } }, `Add ${host}`)),
+    field('Notes', notes),
     h('div', { className: 'inline' }, btn, h('button', { type: 'button', onclick: vaultView }, 'Cancel'), item && !readOnly && del), err);
   render(title(item ? 'Edit login' : 'Add login'), item && accounts.length > 1 && h('p', { className: 'muted' }, vaultTag(item.a)), form);
   name.focus();

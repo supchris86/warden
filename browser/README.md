@@ -47,6 +47,9 @@ browser tab: every item type, the tools and the settings.
 - **Passkeys**: create and sign in with passkeys, stored the way Bitwarden stores them, so Warden on Android and the
   official apps can use them too. One button hands a request back to Brave for a phone or security key.
 - **Save and update**: after you sign in somewhere, a small bar offers **Review save**, and you confirm in Warden's own window.
+- **Fill & save** (Bitwarden's Autofill and save): search finds a login that isn't saved for this site, and one click
+  fills it and adds the site to its URLs, so it's offered here from then on. When you edit a login, **Add <site>** puts the
+  page's address in its URLs.
 - **Add and edit logins**, and **re-prompt** for logins that ask for the master password.
 - **vault** opens the vault tab. **Unlock with a PIN** once you've set one.
 
@@ -188,6 +191,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.2.1 | Fill & save: fill a login found by search and save the site to it; Add <site> in the edit form |
 | 0.2.0 | The vault tab with everything Warden for Android does with a vault: every item type and template, Markdown notes, Wi-Fi QR codes, Large Type, share links, attachments, archive, trash, folders, offline changes, one-tap password change; Generator, Send, Watchtower, sign-in approvals, import, export, Emergency Kit; PIN and Windows Hello unlock, auto-lock, clipboard clearing, travel mode, breach alerts, automatic backups; Cards & addresses in the popup; Steam Guard codes |
 | 0.1.0 | First release: BW Lite restyled with Warden's look and Geist |
 

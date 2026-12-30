@@ -3189,6 +3189,31 @@ test('a vault from version 0.2 is carried over', async () => {
   await p.close();
 });
 
+test('toolbar popup: Fill & save fills a login found by search and saves the site to it', async () => {
+  const id = await addCipher(ben, { name: 'Roamer', username: 'roam', password: 'pw-roam', uris: ['https://elsewhere.example'] });
+  const p = await visit(url('other'));
+  const popup = await toolbarPopup(p);
+  const n = server.log.length;
+  await button(popup, 'sync');
+  await until('the sync', async () => server.log.length > n && await popup.eval(() => document.getElementById('sync')?.textContent === 'sync'));
+  await popup.eval(() => { const q = document.getElementById('search'); q.value = 'Roamer'; q.dispatchEvent(new Event('input')); });
+  // a site with logins of its own searches those first; the whole vault is a click away
+  await popup.eval(() => [...document.querySelectorAll('button')].find((x) => x.textContent === 'search whole vault')?.click());
+  await shows(popup, 'roam');
+  await button(popup, 'Fill & save');
+  await until('the fill', async () => (await value(p, '#pw')) === 'pw-roam');
+  const site = new URL(url('other')).origin;
+  const c = ben.ciphers.get(id), uris = await Promise.all(c.login.uris.map(async (u) => new TextDecoder().decode(await bw.decrypt(u.uri, ben.key))));
+  assert.deepEqual(uris, ['https://elsewhere.example', site], 'the site is saved after the old address');
+  assert.equal(new TextDecoder().decode(await bw.decrypt(c.login.password, ben.key)), 'pw-roam', 'nothing else changed');
+  // next time it's offered here straight away
+  const again = await toolbarPopup(p);
+  await shows(again, 'roam');
+  assert.ok(await again.eval(() => [...document.querySelectorAll('.row')].some((r) => r.textContent.includes('roam') && [...r.querySelectorAll('button')].some((x) => x.textContent === 'Fill'))), 'offered with a plain Fill');
+  await again.close?.().catch(() => {});
+  await p.close();
+}, 'Chrome');
+
 // --- Warden's vault tab (app.html): every item type, tools, settings -------------------------------------------------
 const appTab = async (hash = '') => { const p = await b.open(`${b.base}app.html${hash}`); await until('the vault tab', () => p.eval(() => !!document.querySelector('#app')?.children.length)); return p; };
 const appForm = (page, fields) => page.eval((f) => {

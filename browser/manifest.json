@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Warden",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Warden for Brave: your whole Vaultwarden or Bitwarden vault, autofill, 2-step codes, passkeys and tools, in Warden's look.",
   "homepage_url": "https://github.com/supchris86/warden",
   "minimum_chrome_version": "121",
