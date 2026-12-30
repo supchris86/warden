@@ -504,6 +504,8 @@ const form = (page, fields) => page.eval((f) => {
     l.querySelector('input, textarea, select').value = v;
   }
 }, fields);
+// The sign-in form's main button: Continue (straight on when the password is filled in too), then Log in with master password
+const logIn = (page) => page.eval(() => document.querySelector('form.login button.primary').click());
 const popupTab = async () => { const p = await b.open(`${b.base}popup.html`); await until('the popup', () => p.eval(() => !!document.querySelector('main').children.length)); return p; };
 const reload = async (p) => { await p.eval(() => { window.old = true; setTimeout(() => location.reload()); }); await until('the reload', () => p.eval(() => !window.old && !!document.querySelector('main')?.children.length)); };
 const nextWindow = async (part, act) => { // the extension window that act() opens
@@ -562,10 +564,10 @@ for (let i = 0; i < 60; i++) await addCipher(work, { name: `Bulk ${String(i).pad
 test('log in: wrong password, then right', async () => {
   const p = await popupTab();
   await form(p, { Server: `${VAULT}/`, Email: ben.email, 'Master password': 'nope', Label: 'Home' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Username or password is incorrect');
   await form(p, { 'Master password': 'master one' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Careful');
   const t = await text(p);
   assert.ok(!/trashed/i.test(t), 'trash stays hidden');
@@ -581,13 +583,13 @@ test('add a second vault with two-step login', async () => {
   await button(p, 'Vaults');
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: work.email, 'Master password': 'master two', Label: 'Work' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Authenticator code');
   await form(p, { 'Authenticator code': '000000' });
-  await button(p, 'Log in');
-  await until('the refusal', () => p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Log in' && !x.disabled)));
+  await logIn(p);
+  await until('the refusal', () => p.eval(() => !document.querySelector('form.login button.primary').disabled));
   await form(p, { 'Authenticator code': ' 123456 ' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, '70 logins, first 50 shown');
   await p.eval(() => { const q = document.getElementById('search'); q.value = 'onerror'; q.dispatchEvent(new Event('input')); });
   await shows(p, '<img src=x onerror=alert(1)>');
@@ -2653,7 +2655,7 @@ test('logging in to an added vault again repairs it, with the remembered second 
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: work.email.toUpperCase(), 'Master password': 'master two' });
   users.set(work.email.toUpperCase(), work);
-  await button(p, 'Log in');
+  await logIn(p);
   await until('the list', () => has(p, '#search'));
   users.delete(work.email.toUpperCase());
   assert.equal((await storage(p, 'local')).accounts.length, 2, 'not added twice');
@@ -2666,22 +2668,22 @@ test('two-step login by email, also after the popup closed to read the mail', as
   await button(p, 'Vaults (2)');
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master four', Label: 'Mail' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Code emailed to m***@site.example');
   await p.close();
   p = await popupTab();
   await shows(p, 'Code emailed to m***@site.example');
-  assert.deepEqual(await p.eval(() => [...document.querySelectorAll('input')].map((i) => i.value)), [VAULT, user.email, '', 'Mail', ''], 'everything but the password');
+  assert.deepEqual(await p.eval(() => [...document.querySelectorAll('input:not([type=checkbox])')].map((i) => i.value)), [VAULT, user.email, '', 'Mail', ''], 'everything but the password');
   assert.ok(!JSON.stringify([await storage(p, 'session'), await storage(p, 'local')]).includes('master four'), 'which is stored nowhere');
   await form(p, { 'Master password': 'master four', 'Code emailed': '000000' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Two-step token is invalid');
   assert.equal(user.mails, 1, 'no more mail without asking');
   await button(p, 'Send a new code');
   await until('the second mail', () => user.mails === 2);
   await until('an empty code field', () => p.eval(() => [...document.querySelectorAll('input')].at(-1).value === ''));
   await form(p, { 'Code emailed': user.mail });
-  await button(p, 'Log in');
+  await logIn(p);
   await until('the list', () => has(p, '#search'));
   await reload(p);
   await until('the list, not the login', () => has(p, '#search'));
@@ -2692,7 +2694,7 @@ test('two-step login by email, also after the popup closed to read the mail', as
   await button(p, 'Vaults (3)');
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master four' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Authenticator code');
   assert.equal(user.mails, 2);
   await button(p, 'Email me a code instead');
@@ -2707,14 +2709,14 @@ test('two-step login by email, also after the popup closed to read the mail', as
   assert.ok(!(await text(p)).includes('emailed') && !(await text(p)).includes('Send a new code'), 'asked for again');
   assert.equal((await storage(p, 'session')).login, undefined);
   await p.eval((e) => { document.querySelectorAll('input')[1].value = e; }, user.email);
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Authenticator code');
   // Cancel while the mail is being sent stays cancelled
   let release;
   server.delay = (path) => path.endsWith('send-email-login') && new Promise((r) => (release = r));
   await button(p, 'Email me a code instead');
   await until('the request', () => release);
-  assert.deepEqual(await p.eval(() => [[...document.querySelectorAll('input')].every((i) => i.readOnly), [...document.querySelectorAll('button')].filter((x) => !x.hidden && !x.disabled).map((x) => x.textContent).at(-1),
+  assert.deepEqual(await p.eval(() => [[...document.querySelectorAll('input:not([type=checkbox])')].every((i) => i.readOnly), [...document.querySelectorAll('button')].filter((x) => x.offsetParent && !x.disabled).map((x) => x.textContent).at(-1),
     [...document.querySelectorAll('form .link')].every((x) => x.disabled)]), [true, 'Cancel', true], 'nothing but Cancel until the answer');
   await button(p, 'Cancel');
   server.delay = null;
@@ -2726,12 +2728,12 @@ test('two-step login by email, also after the popup closed to read the mail', as
   // once logged in the vault is added, so there is nothing to cancel any more
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master four' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Authenticator code');
   await form(p, { 'Authenticator code': '654321' });
   let go;
   server.delay = (path) => path === '/api/sync' && new Promise((r) => (go = r));
-  await button(p, 'Log in');
+  await logIn(p);
   await until('the first sync', () => go);
   assert.ok(await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.textContent === 'Cancel').disabled));
   server.delay = null;
@@ -2750,7 +2752,7 @@ test('a new device code is asked for', async () => {
   await button(p, 'Vaults (2)');
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master three', Label: 'Third' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'Code emailed to you');
   await p.close();
   p = await popupTab(); // back from the mail
@@ -2762,7 +2764,7 @@ test('a new device code is asked for', async () => {
   await until('the answer', () => p.eval(() => !document.querySelector('.primary').disabled));
   await shows(p, 'Code emailed to you');
   await form(p, { 'Code emailed': '777777' });
-  await button(p, 'Log in');
+  await logIn(p);
   await until('the list', () => has(p, '#search'));
   await button(p, 'Vaults (3)');
   await button(p, 'Remove', 2);
@@ -2796,7 +2798,7 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
     await button(p, 'Vaults (2)').catch(() => button(p, 'Vaults (3)'));
     await button(p, 'Add vault');
     await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master five', Label: 'Five' });
-    await button(p, 'Log in');
+    await logIn(p);
     await until('the list', () => has(p, '#search'));
   };
   await login();
@@ -2811,7 +2813,7 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   await button(p, 'Vaults (3)');
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master five' });
-  await button(p, 'Log in');
+  await logIn(p);
   await shows(p, 'server is down');
   const session = await storage(p, 'session');
   assert.deepEqual([session[`${id}:key`], session[`${id}:list`]], [bw.b64(next.key), undefined]);
@@ -3189,6 +3191,28 @@ test('a vault from version 0.2 is carried over', async () => {
   await p.close();
 });
 
+test('sign-in: the email first, then the master password; Not you? goes back; the server menu sets the address', async () => {
+  const p = await popupTab();
+  await button(p, 'Vaults');
+  await button(p, 'Add vault');
+  await shows(p, 'Accessing:');
+  await p.eval(() => document.querySelector('button.region').click());
+  await p.eval(() => [...document.querySelectorAll('.login-foot .menu button')].find((x) => x.textContent.endsWith('bitwarden.eu')).click());
+  assert.equal(await p.eval(() => document.querySelector('input[inputmode=url]').value), 'https://vault.bitwarden.eu');
+  await p.eval(() => document.querySelector('button.region').click());
+  await p.eval(() => [...document.querySelectorAll('.login-foot .menu button')].find((x) => x.textContent.endsWith('self-hosted')).click());
+  assert.ok(await p.eval(() => !document.querySelector('input[inputmode=url]').closest('label').hidden), 'self-hosted asks for the address');
+  await form(p, { 'Server URL': VAULT, 'Email address': 'someone@site.example' });
+  await logIn(p); // Continue, with only the email: the master password is the next step, not a refusal
+  await until('step 2', () => p.eval(() => document.querySelector('form.login button.primary').textContent === 'Log in with master password'));
+  await shows(p, 'Logging in as someone@site.example');
+  await button(p, 'Not you?');
+  await until('step 1 again', () => p.eval(() => document.querySelector('form.login button.primary').textContent === 'Continue'));
+  await button(p, 'Cancel');
+  await shows(p, 'Add vault');
+  await p.close();
+}, 'Chrome');
+
 test('toolbar popup: Fill & save fills a login found by search and saves the site to it', async () => {
   const id = await addCipher(ben, { name: 'Roamer', username: 'roam', password: 'pw-roam', uris: ['https://elsewhere.example'] });
   const p = await visit(url('other'));
@@ -3403,6 +3427,24 @@ if (process.env.SHOTS) test('screenshots', async () => {
   await m.shot(`${D}/menu.png`);
   await writeFile(`${D}/menu.json`, JSON.stringify([await box(m, '#user'), await box(m, 'bwlite-menu')]));
   await m.close();
+  // the sign-in screen: step 1 with the server menu open, then step 2
+  for (const theme of ['dark', 'light']) {
+    const l = await popupTab();
+    await l.eval((t) => { localStorage.theme = t; document.documentElement.dataset.theme = t; }, theme);
+    await button(l, 'Vaults (2)').catch(() => button(l, 'Vaults'));
+    await button(l, 'Add vault');
+    await l.eval(() => { const e = [...document.querySelectorAll('input')].find((i) => i.autocomplete === 'username'); e.value = 'alex@example.com'; e.dispatchEvent(new Event('input')); document.querySelector('button.region').click(); });
+    await sleep(300);
+    await l.shot(`${D}/login-${theme}.png`);
+    if (theme === 'dark') {
+      await l.eval(() => [...document.querySelectorAll('.login-foot .menu button')][0].click());
+      await l.eval(() => document.querySelector('form.login button.primary').click()); // Continue with no password: on to step 2
+      await until('step 2', () => l.eval(() => document.querySelector('form.login button.primary').textContent === 'Log in with master password'));
+      await sleep(400);
+      await l.shot(`${D}/login-step2.png`);
+    }
+    await l.close();
+  }
   // the vault tab: a login with a code, Watchtower, the generator, a Wi-Fi item, in both themes
   await addCipher(ben, { name: 'GitHub', username: 'alex@example.com', password: 'Xk9!fQ2#mZ7$wR4&pL', totp: T, uris: ['https://github.example/login'], notes: 'Recovery codes are in the **Plans** note.' });
   await rawCipher(ben, 3, 'Visa', { card: { cardholderName: 'Alex Doe', brand: 'Visa', number: '4111111111111111', expMonth: '4', expYear: '2031', code: '123' } });

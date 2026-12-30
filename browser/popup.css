@@ -149,3 +149,30 @@ input[type="checkbox"]:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--pr
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--outline); border-radius: 8px; border: 2px solid var(--bg); }
+
+/* Sign-in: two steps, laid out like Bitwarden's (email, then master password), in Warden's look */
+.login-top { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 26px; }
+.login-top .brand { font-size: 20px; gap: 10px; }
+.login-top .brand img { width: 30px; height: 30px; }
+h1.login-title { display: block; margin: 0 0 18px; font-size: 26px; font-weight: 600; letter-spacing: -.02em; }
+form.login { gap: 16px; }
+form.login .stack { display: grid; gap: 14px; }
+form.login label { font-size: 13px; font-weight: 600; color: var(--fg); }
+form.login input:not([type="checkbox"]) { padding: 13px 14px; font-size: 15px; border-radius: 14px; }
+form.login label.check { font-weight: 500; font-size: 14px; }
+button.wide { width: 100%; padding: 13px 18px; font-size: 15px; }
+.who { margin: -6px 0 2px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.who b { font-weight: 600; }
+.who .link { padding: 0; font-size: 13px; }
+.login-foot { position: relative; display: flex; justify-content: center; margin-top: 26px; }
+button.region { display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px; background: none; font-weight: 500; font-size: 14px; color: var(--fg); }
+button.region:hover:not(:disabled) { background: var(--card); }
+button.region b { color: var(--primary); font-weight: 600; }
+button.region .chev { color: var(--primary); font-size: 12px; transform: translateY(-2px); }
+.login-foot .menu { position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); min-width: 200px; display: grid; padding: 6px;
+  border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 14px 40px #0006; z-index: 5; }
+.login-foot .menu button { justify-content: flex-start; display: flex; gap: 6px; padding: 11px 12px; border-radius: 12px; background: none; font-weight: 500; font-size: 15px; text-align: left; }
+.login-foot .menu button:hover:not(:disabled) { background: var(--card-hi); }
+.login-foot .menu .tick { width: 16px; color: var(--primary); font-weight: 700; }
+.dim { color: var(--muted); }
+form.login .stack > .inline:not(:has(button:not([hidden]))) { display: none; }

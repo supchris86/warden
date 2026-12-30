@@ -150,7 +150,7 @@ async function run(btn, err, fn) {
 async function start() {
   let s;
   [st, s, [tab]] = await Promise.all([
-    local.get(['accounts', 'used', 'deviceId', 'neverLock', 'server', 'email', 'kdf', 'protectedKey', 'tokens', 'persistKey']),
+    local.get(['accounts', 'used', 'deviceId', 'neverLock', 'server', 'email', 'kdf', 'protectedKey', 'tokens', 'persistKey', 'rememberEmail', 'loginServer']),
     session.get(null), chrome.tabs.query({ active: true, currentWindow: true })]);
   if (mode === 'pk') {
     if (!(pk = s[`pk:${modeKey}`])) return window.close();
@@ -415,19 +415,24 @@ function refreshView() {
 const CODE_LASTS = 5 * 60e3; // what Bitwarden gives an emailed code
 
 // waiting: a login whose code was emailed before the popup closed: { server, email, label, message, kind, provider, at }
+// Two steps, laid out like Bitwarden's: your email first (with the server picked at the bottom: bitwarden.com,
+// bitwarden.eu or your own), then the master password, then a two-step code if the account asks for one.
+const REGIONS = [['https://vault.bitwarden.com', 'bitwarden.com'], ['https://vault.bitwarden.eu', 'bitwarden.eu']];
 function loginView(waiting) {
   if (mode === 'save') return closeSave();
-  const server = h('input', { value: waiting ? waiting.server : accounts.at(-1)?.server || 'https://vault.bitwarden.com', required: true });
-  const email = h('input', { value: waiting ? waiting.email : '', inputMode: 'email', required: true }); // not type=email: that refuses letters like ł
-  const pw = h('input', { type: 'password', required: true });
+  const remembered = st.rememberEmail ?? null;
+  const server = h('input', { value: waiting ? waiting.server : accounts.at(-1)?.server || st.loginServer || 'https://vault.bitwarden.com', required: true, placeholder: 'https://vault.example.com', inputMode: 'url' });
+  const email = h('input', { value: waiting ? waiting.email : remembered || '', inputMode: 'email', required: true, autocomplete: 'username' }); // not type=email: that refuses letters like ł
+  const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
   const label = h('input', { value: waiting ? waiting.label : '', placeholder: 'Defaults to the email' });
   const code = h('input', { autocomplete: 'one-time-code' });
   const codeField = h('label', { hidden: true }, h('span'), code);
-  const btn = h('button', { className: 'primary' }, 'Log in');
+  const remember = h('input', { type: 'checkbox', checked: remembered != null || !accounts.length });
+  const btn = h('button', { className: 'primary wide' }, 'Continue');
   const err = h('p', { className: 'err' });
   const send = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => form.reportValidity() && submit({ kind: 'send' }) });
   const app = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => { ask({ ...need, provider: 0, message: 'Authenticator code' }); code.focus(); } }, 'Use the authenticator app instead');
-  let need, cancelled = false;
+  let need, cancelled = false, step = waiting ? 2 : 1;
   const ask = (n) => {
     need = n;
     code.value = '';
@@ -439,6 +444,7 @@ function loginView(waiting) {
     send.textContent = n.provider === 0 ? 'Email me a code instead' : 'Send a new code';
   };
   server.oninput = email.oninput = () => { // a code is for the account it was asked for
+    paintRegion();
     if (!need) return;
     need = null;
     codeField.hidden = send.hidden = app.hidden = true;
@@ -447,7 +453,7 @@ function loginView(waiting) {
   // while a request runs only Cancel works, so its answer is always for what the form shows
   const lock = (on) => {
     for (const i of [server, email, pw, label, code]) i.readOnly = on;
-    send.disabled = app.disabled = on;
+    send.disabled = app.disabled = notYou.disabled = remember.disabled = regionBtn.disabled = on;
   };
   const submit = (again) => !btn.disabled && run(btn, err, async () => {
     lock(true);
@@ -480,11 +486,65 @@ function loginView(waiting) {
       if (cancel) cancel.disabled = false;
     }
   });
-  const cancel = accounts.length && h('button', { type: 'button', onclick: () => { cancelled = true; session.remove('login'); accountsView(); } }, 'Cancel');
-  const form = h('form', { onsubmit: (e) => { e.preventDefault(); submit(); } },
-    field('Server', server), field('Email', email), field('Master password', pw), field('Label', label), codeField, h('div', { className: 'inline' }, send, app),
-    h('div', { className: 'inline' }, btn, cancel), err);
-  render(title(accounts.length ? 'Add vault' : 'Warden'), form);
+  // Step 1 → 2: the email (and server) first; with a password already in the box it goes straight on.
+  const next = async () => {
+    const mail = email.value.trim(), srv = server.value.trim();
+    if (!mail) return email.reportValidity();
+    if (!/^https?:\/\/[^\s/]+/i.test(srv)) { regionMenu.hidden = true; selfHosted = true; paintRegion(); err.textContent = 'Enter your server\'s address, starting with https://'; return server.focus(); }
+    err.textContent = '';
+    st.rememberEmail = remember.checked ? mail : null;
+    await local.set({ rememberEmail: st.rememberEmail, loginServer: (st.loginServer = srv) }).catch(() => {});
+    step = 2;
+    paint();
+    if (pw.value) return submit();
+    pw.focus();
+  };
+  const cancel = accounts.length && h('button', { type: 'button', className: 'quiet', title: 'Back to your vaults', onclick: () => { cancelled = true; session.remove('login'); accountsView(); } }, 'Cancel');
+  // "Accessing: bitwarden.com ⌄": the server, as Bitwarden's login picks it
+  let selfHosted = !REGIONS.some(([u]) => u === server.value.trim());
+  const regionName = () => REGIONS.find(([u]) => u === server.value.trim().replace(/\/+$/, ''))?.[1] || 'self-hosted';
+  const regionBtn = h('button', { type: 'button', className: 'region', 'aria-haspopup': 'menu', onclick: () => { regionMenu.hidden = !regionMenu.hidden; } });
+  const pick = (url) => {
+    regionMenu.hidden = true;
+    selfHosted = !url;
+    if (url) server.value = url; else if (REGIONS.some(([u]) => u === server.value.trim())) server.value = '';
+    server.oninput();
+    paint();
+    if (!url) server.focus();
+  };
+  const ticks = [...REGIONS, [null]].map(() => h('span', { className: 'tick' }));
+  const regionMenu = h('div', { className: 'menu', role: 'menu', hidden: true },
+    ...REGIONS.map(([u, n], i) => h('button', { type: 'button', role: 'menuitemradio', onclick: () => pick(u) }, ticks[i], n)),
+    h('button', { type: 'button', role: 'menuitemradio', onclick: () => pick(null) }, ticks[REGIONS.length], 'self-hosted'));
+  const paintRegion = () => {
+    regionBtn.replaceChildren(h('span', { className: 'dim' }, 'Accessing: '), h('b', {}, selfHosted ? 'self-hosted' : regionName()), h('span', { className: 'chev' }, '⌄'));
+    ticks.forEach((t, n) => { t.textContent = (n < REGIONS.length ? !selfHosted && regionName() === REGIONS[n][1] : selfHosted) ? '✓' : ''; });
+  };
+  const serverField = field('Server URL', server);
+  const step1 = h('div', { className: 'stack' }, field('Email address', email), h('label', { className: 'check' }, remember, 'Remember email'));
+  const who = h('p', { className: 'who' });
+  const notYou = h('button', { type: 'button', className: 'link', onclick: () => { step = 1; need = null; codeField.hidden = send.hidden = app.hidden = true; session.remove('login'); paint(); email.focus(); } }, 'Not you?');
+  const step2 = h('div', { className: 'stack' }, field('Master password', pw), field('Label (optional)', label), codeField, h('div', { className: 'inline' }, send, app));
+  const foot = h('div', { className: 'login-foot' }, regionBtn, regionMenu);
+  function paint() {
+    serverField.hidden = !(selfHosted && step === 1);
+    // only what's on screen is required, or the browser won't let Continue through
+    server.required = !serverField.hidden;
+    pw.required = step === 2;
+    step1.hidden = step !== 1;
+    step2.hidden = step !== 2;
+    who.hidden = step !== 2;
+    who.replaceChildren(h('span', { className: 'dim' }, 'Logging in as '), h('b', {}, email.value.trim()), h('span', { className: 'dim' }, ` on ${regionName() === 'self-hosted' ? (() => { try { return new URL(server.value.trim()).host; } catch { return 'your server'; } })() : regionName()} · `),
+      notYou);
+    btn.textContent = step === 1 ? 'Continue' : 'Log in with master password';
+    foot.hidden = step !== 1;
+    paintRegion();
+  }
+  const form = h('form', { className: 'login', onsubmit: (e) => { e.preventDefault(); if (step === 1) next(); else submit(); } },
+    who, serverField, step1, step2, btn, err);
+  render(h('div', { className: 'login-top' }, h('span', { className: 'brand' }, brandMark(), 'Warden'), cancel || themeButton()),
+    h('h1', { className: 'login-title' }, accounts.length ? 'Add a vault' : 'Log in'), form, foot);
+  paint();
   if (waiting) ask(waiting);
   (waiting ? pw : email).focus();
 }

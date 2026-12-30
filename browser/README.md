@@ -40,6 +40,15 @@ browser tab: every item type, the tools and the settings.
 
 ## The toolbar popup
 
+<p>
+  <img src="screenshots/login-dark.png" width="260" alt="Signing in: email, Remember email, Continue, and the Accessing menu for the server">
+  <img src="screenshots/login-step2.png" width="260" alt="Signing in, step two: the master password">
+</p>
+
+- **Signing in** takes two steps: your email (with **Remember email**), then your master password, then a two-step code
+  if the account asks for one. Pick the server with **Accessing:** at the bottom: bitwarden.com, bitwarden.eu or
+  self-hosted (which asks for your server's address). **Not you?** goes back to the email.
+
 - **Search and fill** your logins. Click a login field and that site's logins show in a menu right under it.
   **Ctrl+Shift+L** (Cmd+Shift+L on a Mac) fills the top one without opening the popup.
 - **2-step codes**, standard and Steam Guard. One click copies the code, and it's copied when you fill too.
@@ -191,6 +200,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.2.2 | A two-step sign-in screen: email first (Remember email, and an Accessing: menu for bitwarden.com, bitwarden.eu or self-hosted), then the master password |
 | 0.2.1 | Fill & save: fill a login found by search and save the site to it; Add <site> in the edit form |
 | 0.2.0 | The vault tab with everything Warden for Android does with a vault: every item type and template, Markdown notes, Wi-Fi QR codes, Large Type, share links, attachments, archive, trash, folders, offline changes, one-tap password change; Generator, Send, Watchtower, sign-in approvals, import, export, Emergency Kit; PIN and Windows Hello unlock, auto-lock, clipboard clearing, travel mode, breach alerts, automatic backups; Cards & addresses in the popup; Steam Guard codes |
 | 0.1.0 | First release: BW Lite restyled with Warden's look and Geist |
