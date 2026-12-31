@@ -131,9 +131,24 @@ chrome.storage.onChanged.addListener((changes, area) => {
   state = null;
   stateVersion++;
   clearTimeout(redraw);
-  redraw = setTimeout(async () => (await chrome.tabs.query({})).forEach((t) => badge(t.id, t.url)), 300);
+  redraw = setTimeout(async () => { lockIcon(); (await chrome.tabs.query({})).forEach((t) => badge(t.id, t.url)); }, 300);
 });
 chrome.action.setBadgeBackgroundColor({ color: '#00838f' });
+
+// Like Bitwarden: a grey Warden icon in the toolbar while every vault is locked, the full-colour one once one is open.
+let lockedIconShown = null;
+async function lockIcon() {
+  const v = await vault().catch(() => null);
+  const isLocked = !!v && v.accounts.length > 0 && v.open === 0;
+  if (isLocked === lockedIconShown) return;
+  lockedIconShown = isLocked;
+  const s = isLocked ? '-locked' : '';
+  try {
+    await chrome.action.setIcon?.({ path: { 16: `icons/16${s}.png`, 32: `icons/32${s}.png`, 48: `icons/48${s}.png`, 128: `icons/128${s}.png` } });
+    await chrome.action.setTitle?.({ title: isLocked ? 'Warden (locked)' : 'Warden' });
+  } catch { lockedIconShown = null; }
+}
+lockIcon();
 
 // A check that this login's vault stays open with the same key and no sync changed or removed the login.
 async function stillOpen(item) {

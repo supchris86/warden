@@ -3186,6 +3186,8 @@ test('lock closes everything; one password opens the vaults it fits', async () =
   await shows(p, 'Locked:');
   await shows(q, 'Locked:');
   assert.deepEqual(Object.keys(await storage(p, 'session')).filter((k) => /key|list/.test(k)), []);
+  const title = async () => (await b.worker()).eval(() => chrome.action.getTitle({}));
+  await until('the grey locked icon', async () => (await title()) === 'Warden (locked)');
   const s = await visit(url('site'));
   await s.click('#user');
   await sleep(200);
@@ -3206,6 +3208,7 @@ test('lock closes everything; one password opens the vaults it fits', async () =
   await form(p, { 'Master password': 'master two' });
   await button(p, 'Unlock');
   await until('both open', async () => !/\d locked/.test(await text(p)) && /logins/.test(await text(p)));
+  await until('the colour icon again', async () => (await title()) === 'Warden');
   await p.close();
 });
 

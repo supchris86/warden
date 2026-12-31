@@ -191,9 +191,19 @@ async function closeVaultTab(id) {
   const tab = await C.tabs.get(id).catch(() => null);
   if (!tab || !String(tab.url || '').startsWith(C.runtime.getURL('app.html'))) return;
   await C.tabs.remove(id).catch(() => {});
-  await new Promise((r) => setTimeout(r, 300));
-  const open = await C.runtime.getContexts?.({ contextTypes: ['POPUP'] }).catch(() => null);
-  if (open && !open.length) await C.action.openPopup({ windowId: tab.windowId }).catch(() => {});
+  // Closing the tab on screen can take the toolbar popup with it. Watch for a second; if it went, open it again, and
+  // where the browser won't, open the same page in a popup-sized window, so pressing the button always shows Warden.
+  for (let i = 0; i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 180));
+    const open = await C.runtime.getContexts?.({ contextTypes: ['POPUP'] }).catch(() => null);
+    if (open && open.length) continue;
+    const win = await C.windows.get(tab.windowId).catch(() => null);
+    try { await C.action.openPopup(win ? { windowId: tab.windowId } : {}); return; } catch { /* fall through */ }
+    const width = 400, height = 600;
+    await C.windows.create({ url: C.runtime.getURL('popup.html'), type: 'popup', width, height, focused: true,
+      ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) }).catch(() => {});
+    return;
+  }
 }
 
 // --- messages ---------------------------------------------------------------------------------------------------------------------
