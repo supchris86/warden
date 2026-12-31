@@ -1,6 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Wrist Key</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0e1214;--card:#171c1f;--hi:#1f2629;--line:#283035;--fg:#e8ecee;--muted:#8d9aa0;--primary:#4dd0e1;--on:#00242a;--tint:rgba(77,208,225,.14);--warn:#f59e0b;--bad:#ff6b6b}
 @media (prefers-color-scheme:light){:root{--bg:#f3f6f7;--card:#fff;--hi:#eef2f3;--line:#dce3e6;--fg:#14191c;--muted:#5d6a70;--primary:#00838f;--on:#fff;--tint:rgba(0,131,143,.1)}}
@@ -32,11 +31,13 @@ input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--tint)}
 .quiet.bad{color:var(--bad)}
 .note{margin:10px 4px 0;color:var(--muted);font-size:12.5px;line-height:1.5}
 .err{color:var(--bad);font-size:13px;font-weight:600;min-height:0;margin:0}
+.last{margin:6px 2px 0;padding:10px 14px;border-radius:14px;background:var(--tint);color:var(--fg);font-size:13px}
 .save{position:sticky;bottom:12px;width:100%;margin-top:24px;padding:16px;border:0;border-radius:999px;background:var(--primary);color:var(--on);font:700 16px Geist,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 a{color:var(--primary);font-weight:600;text-decoration:none}
 </style></head><body>
 <header><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#00242a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M18.5 4.5 21 7"/></svg></div>
 <div><h1>Wrist Key</h1><p class="sub">Bitwarden on your PC, from your Pebble</p></div></header>
+<p class="last" id="last" hidden></p>
 
 <h2>Home Assistant</h2>
 <div class="group">
@@ -70,6 +71,7 @@ paintLen();
 $('len').onclick=function(e){var v=e.target.getAttribute('data-v');if(v!==null){len=+v;paintLen()}};
 function paintKey(){$('savedRow').hidden=!(s.hasTotp&&!remove);$('keyLabel').textContent=s.hasTotp&&!remove?'Replace the key':'Two-step key'}
 paintKey();
+if(s.last){$('last').hidden=false;$('last').textContent='Last saved '+s.last}
 $('remove').onclick=function(){remove=true;paintKey();save()}; // removes it straight away (and saves the rest as it is)
 var eyes=document.querySelectorAll('.eye');for(var i=0;i<eyes.length;i++){eyes[i].innerHTML=EYE;eyes[i].onclick=function(){var f=$(this.getAttribute('data-for'));f.type=f.type==='password'?'text':'password'}}
 function valid(t){t=String(t||'').trim();var m=/[?&]secret=([^&]+)/i.exec(t);if(m)t=decodeURIComponent(m[1]);t=t.replace(/[\s=-]/g,'').toUpperCase();return t===''||(/^[A-Z2-7]+$/.test(t)&&t.length*5/8<=64)?t:null}

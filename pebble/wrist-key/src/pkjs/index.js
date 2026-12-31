@@ -141,6 +141,9 @@ Pebble.addEventListener('webviewclosed', function (e) {
   if (key && key.length) { s.totp = v.totp.trim(); msg.TOTP_SECRET = key; }
   else if (v.totpRemove) { s.totp = ''; s.clearPending = true; msg.TOTP_CLEAR = 1; }
   else if (old.clearPending) s.clearPending = true;
+  // What this save did, shown at the top of the settings page next time: proof the phone got it.
+  var d = new Date(), hh = d.getHours(), mm = ('0' + d.getMinutes()).slice(-2);
+  s.lastSaved = (hh % 12 || 12) + ':' + mm + (hh < 12 ? ' AM' : ' PM') + (msg.TOTP_CLEAR ? ': two-step key removed' : msg.TOTP_SECRET ? ': two-step key saved' : '');
   localStorage.setItem('wk', JSON.stringify(s));
   localStorage.removeItem('clay-settings'); // from the old settings page
   send(msg, msg.TOTP_CLEAR ? clearDone : null);
