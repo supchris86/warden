@@ -802,6 +802,13 @@ function unlockView(opts = {}) {
   const auto = st.settings?.autoUnlock === true && !opts.manual; // off unless turned on in Account security
   const opened = async (how) => {
     await local.set({ lastUnlock: how });
+    // the Windows Hello window has done its job: it closes, and Warden opens in the toolbar again
+    if (mode === 'unlock') {
+      render(head, intro, h('p', { className: 'lockdone' }, icon('check'), 'Unlocked'));
+      const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+      await chrome.action.openPopup?.(win ? { windowId: win.id } : {}).catch(() => {});
+      return setTimeout(() => window.close(), 150);
+    }
     const problems = await loadVaults();
     vaultView();
     if (problems) status(problems);
@@ -827,6 +834,9 @@ function unlockView(opts = {}) {
   // in a popup-sized Warden window that then shows your vault.
   // It opens where the toolbar popup was: at the top right of the browser window, not wherever the system puts new windows.
   const helloWindow = async () => {
+    // one Windows Hello window: if it's open already, it comes to the front where it is
+    const there = await chrome.runtime.getContexts?.({ contextTypes: ['TAB'], documentUrls: [chrome.runtime.getURL('popup.html#unlock=hello')] }).catch(() => null);
+    if (there?.length) { await chrome.windows.update(there[0].windowId, { focused: true }).catch(() => {}); if (!mode) window.close(); return; }
     const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
     const width = 400, height = 600;
     await chrome.windows.create({ url: chrome.runtime.getURL('popup.html#unlock=hello'), type: 'popup', width, height, focused: true,

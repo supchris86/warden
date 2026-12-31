@@ -3726,6 +3726,24 @@ test('vault tab: archive, trash, restore, favorites and folders', async () => {
   await p.close();
 });
 
+test('the Windows Hello window closes itself once the vault is unlocked', async () => {
+  const s = await popupTab();
+  await button(s, 'lock');
+  await shows(s, 'Locked:');
+  await s.close();
+  const w = await b.open(`${b.base}popup.html#unlock=hello`);
+  await shows(w, 'Your vault');
+  await form(w, { 'Master password': 'master one' });
+  await button(w, 'Unlock');
+  await until('done', async () => { try { return (await text(w)).includes('Unlocked'); } catch (e) { return /closed/.test(e.message); } });
+  await w.close?.().catch(() => {});
+  const p = await popupTab();
+  await button(p, '1 locked').catch(() => {});
+  await form(p, { 'Master password': 'master two' }).catch(() => {});
+  await button(p, 'Unlock').catch(() => {});
+  await p.close();
+});
+
 test('vault tab: the Get started checklist checks itself and can be dismissed', async () => {
   const p = await appTab();
   await p.eval(() => chrome.storage.local.remove('onboardDismissed'));

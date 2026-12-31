@@ -494,3 +494,4 @@ button.mi2 span { text-align: left; }
 html:has(.lockhead), html:has(.lockhead) body { overflow-x: hidden; }
 .lockhead ~ * { max-width: 100%; box-sizing: border-box; }
 html[data-windowed] body { width: auto; max-height: none; }
+.lockdone { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 18px 0; color: var(--ok, #57d38c); font-size: 15px; font-weight: 600; }
