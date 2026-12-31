@@ -2,7 +2,7 @@
 
 <h1 align="center">Warden</h1>
 
-<p align="center">A native Android app for your own <a href="https://github.com/dani-garcia/vaultwarden">Vaultwarden</a> server.</p>
+<p align="center">A native Android app and a Brave extension for your own <a href="https://github.com/dani-garcia/vaultwarden">Vaultwarden</a> server.</p>
 
 Warden is a password manager for people who run their own Vaultwarden. It's written in Kotlin with Jetpack Compose and set in the Geist font. It talks only to your server, and everything stays encrypted on the phone until you unlock it.
 
@@ -20,6 +20,8 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 - **Automatic encrypted backups** to a folder or a WebDAV server (Nextcloud, Synology…).
 - **1Password-style extras**: ready-made item types (Wi-Fi, bank account, passport…), Markdown notes, Wi-Fi QR codes,
   Large Type, share by link, an Emergency Kit, PINs and memorable passwords, and a Quick Access search widget.
+- **Warden for Brave**: the same vault in your browser, with an instant login menu under login fields, autofill for
+  cards and addresses, passkeys, 2-step codes, Send, the generator and a full vault tab. See [Warden for Brave](#warden-for-brave).
 - **Built for self-hosting**: several accounts and servers, Tailscale, client certificates (mutual TLS), sign-in
   approvals, archive, email aliases, file Sends and 2-step codes on your watch.
 
@@ -34,6 +36,18 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
 </table>
 
 <sub>Taken automatically by the build (demo vault, no real data).</sub>
+
+**Warden for Brave**
+
+<table align="center">
+  <tr><td align="center"><img src="docs/screenshots/brave-popup.png" width="220" alt="Popup vault with the Type filter"><br><sub>Popup vault</sub></td><td align="center"><img src="docs/screenshots/brave-generator.png" width="220" alt="Generator"><br><sub>Generator</sub></td><td align="center"><img src="docs/screenshots/brave-send.png" width="220" alt="New Send"><br><sub>New Send</sub></td></tr>
+  <tr><td align="center"><img src="docs/screenshots/brave-autofill.png" width="220" alt="Autofill settings"><br><sub>Autofill settings</sub></td><td align="center"><img src="docs/screenshots/brave-security.png" width="220" alt="Account security"><br><sub>Account security</sub></td><td align="center"><img src="docs/screenshots/brave-menu.png" width="220" alt="Login menu under a field"><br><sub>Login menu on a page</sub><br><br><img src="docs/screenshots/brave-save.png" width="220" alt="Offer to save a login"><br><sub>Offer to save a login</sub></td></tr>
+</table>
+
+<p align="center"><img src="docs/screenshots/brave-vault-dark.png" width="640" alt="The full vault tab"><br><sub>The full vault tab</sub></p>
+<p align="center"><img src="docs/screenshots/brave-watchtower.png" width="640" alt="Watchtower in the vault tab"><br><sub>Watchtower</sub></p>
+
+<sub>Taken automatically by the extension's browser tests (demo vault, no real data).</sub>
 
 ## Contents
 
@@ -290,15 +304,40 @@ and the fingerprint phrase, plus **Approve** and **Deny**.
 
 ## Warden for Brave
 
-A browser extension for Brave (or any Chromium browser) with Warden's look: Geist, slate and cyan, rounded cards. The
-**toolbar popup** fills logins, cards and addresses, shows 2-step codes and handles passkeys. The **vault tab** has
-everything this app does with a vault: every item type and template, Markdown notes, Wi-Fi QR codes, share links,
-attachments, archive and trash, offline changes, the generator, Send, Watchtower, sign-in approvals, import and export,
-PIN and Windows Hello unlock, travel mode, breach alerts and automatic backups. Install it from the latest **Warden for
-Brave** release (Load unpacked at `brave://extensions`). Details, screenshots, what's different from Android and tests:
-[browser/README.md](browser/README.md).
+A browser extension for Brave (or any Chromium browser) with Warden's look: Geist, slate and cyan, rounded cards. It
+signs in to the same Vaultwarden (or Bitwarden) server, self-hosted by default, and keeps the vault encrypted until you
+unlock it.
 
-<img src="browser/screenshots/vault-dark.png" width="640" alt="Warden for Brave's vault tab">
+**In the toolbar popup**
+
+- Your vault with search and a Type filter (logins, cards, identities, notes, SSH keys), 2-step codes, and a full-size
+  vault tab one click away (and a button there to go back to the small window).
+- The generator (password, passphrase, PIN, username) with its history, and Send for text and files.
+- Sign in with a password, a passkey or single sign-on (including a 2-step code, Key Connector and trusted devices).
+- Settings for autofill, notifications and account security: Windows Hello or a PIN, session timeout, devices, the
+  fingerprint phrase and changing the master password.
+
+**On web pages**
+
+- A login menu under login fields that opens the moment you click (the page's logins are ready before you get there),
+  plus menus for card and address fields.
+- Autofill on page load if you want it, fill assist for awkward sites (including their 2-step code field), passkeys,
+  and an offer to save or update a login after you sign in.
+- It can take over from Brave's own "Offer to save passwords and passkeys", so only Warden asks.
+
+**In the vault tab**
+
+Everything this app does with a vault: every item type and template, Markdown notes, Wi-Fi QR codes, share links,
+attachments, archive and trash, offline changes, Send, Watchtower, sign-in approvals, import and export, travel mode,
+breach alerts and automatic backups.
+
+**Installing**
+
+1. Download `warden-<version>-brave.zip` from the latest **Warden for Brave** release and unzip it.
+2. Open `brave://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the unzipped `warden` folder.
+3. Pin Warden to the toolbar, open it and sign in to your server.
+
+Details, what's different from Android, and the tests: [browser/README.md](browser/README.md).
 
 ## Building
 
