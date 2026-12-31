@@ -139,7 +139,7 @@ export async function login(server, email, password, deviceId, code, remember) {
     grant_type: 'password', username: email, password: hash, scope: 'api offline_access',
     client_id: 'browser', deviceType: '2', deviceIdentifier: deviceId, deviceName: 'chrome',
   });
-  if (code?.kind === '2fa') body.append('twoFactorToken', code.value), body.append('twoFactorProvider', code.provider), body.append('twoFactorRemember', '1');
+  if (code?.kind === '2fa') body.append('twoFactorToken', code.value), body.append('twoFactorProvider', code.provider), body.append('twoFactorRemember', code.remember === false ? '0' : '1');
   else if (remember && code?.kind !== 'send') body.append('twoFactorToken', remember), body.append('twoFactorProvider', '5'); // 5 = remember; a stale one gets the 2FA prompt again
   if (code?.kind === 'device') body.append('newDeviceOtp', code.value);
   const authEmail = b64(te.encode(email)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -165,6 +165,16 @@ export async function login(server, email, password, deviceId, code, remember) {
   }
   const protectedKey = j.Key || j.key;
   return { kdf, protectedKey, userKey: await openUserKey(protectedKey, mk), tokens: tokens(j), twoFactorToken: j.TwoFactorToken || j.twoFactorToken };
+}
+
+// A two-step login recovery code (the one the web vault shows when two-step login is turned on): the server turns two-step
+// login off for the account, so the next login needs only the master password. It needs the master password too.
+export async function recover(server, email, password, recoveryCode) {
+  const kdf = await prelogin(server, email);
+  const hash = await passwordHash(await makeMasterKey(password, email, kdf), password);
+  const r = await post(`${urls(server).api}/two-factor/recover`, JSON.stringify({ email, masterPasswordHash: hash, recoveryCode: recoveryCode.replace(/\s+/g, '').toUpperCase() }),
+    { 'Content-Type': 'application/json' });
+  if (!r.ok) throw new Error(r.json?.ErrorModel?.Message || r.json?.errorModel?.message || r.json?.message || `The recovery code was not accepted (${r.status})`);
 }
 
 // --- Log in with passkey (WebAuthn with the PRF extension) and single sign-on -------------------------------------------

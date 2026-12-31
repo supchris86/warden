@@ -518,3 +518,12 @@ html[data-windowed] body { width: auto; max-height: none; }
 .actrow:hover { background: var(--card-hi); }
 .actrow .i { width: 18px; height: 18px; }
 .actrow.sure { border-color: var(--danger, #f06a6a); color: var(--danger, #f06a6a); }
+/* Verify your identity (two-step login) */
+.verifytop { display: grid; justify-items: center; text-align: center; gap: 2px; margin: 0 0 6px; }
+.verifytop .art svg { width: 110px; height: 100px; }
+.verifytop h2 { margin: 4px 0 2px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.verifytop p { margin: 0; }
+form.login .or[hidden], form.login button[hidden] { display: none; }
+form.login > .or { margin: 10px 0 8px; }
+form.login > .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+form.login > .or::before, form.login > .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }

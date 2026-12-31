@@ -1176,7 +1176,7 @@ const relogin = async () => {
   reloginPopup.api.loginView();
   const form = reloginPopup.app.children[2]; // the brand row, the title, then the form: who, server, step 1, step 2
   form.children[2].children[0].children[0].value = 'ACCT@example.com';
-  form.children[3].children[0].children[0].value = 'new password';
+  form.children[3].children[1].children[0].value = 'new password'; // step 2: Verify your identity (hidden), then the master password
   form.listeners.submit({ preventDefault() {} }); // Continue, which goes straight on with the password filled in
   for (let i = 0; i < 50 && !findById(reloginPopup.app, 'search'); i++) await new Promise((r) => setTimeout(r, 5));
 };

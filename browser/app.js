@@ -303,7 +303,7 @@ async function onboardingCheck() {
     };
     const changed = JSON.stringify(next) !== JSON.stringify(OB.state);
     OB.state = next;
-    if (changed && S.route.view === 'home') render();
+    if (changed) render();
   } finally { OB.asking = false; }
 }
 function onboarding() {
@@ -332,7 +332,7 @@ function onboarding() {
         } catch (e) { toast(e.message); }
         onboardingCheck();
       } }, icon('shield'), 'Turn on') },
-    { done: o.quick, title: 'Unlock in a tap', text: 'Set up Windows Hello or a PIN, so you don\'t type your master password every time.',
+    { done: o.quick, title: 'Unlock in a tap', text: 'Set up biometrics (Windows Hello or Touch ID) or a PIN, so you don\'t type your master password every time.',
       act: h('button', { onclick: () => go({ view: 'settings' }) }, icon('lock'), 'Set up') },
   ].filter(Boolean);
   const done = steps.filter((x) => x.done).length;
@@ -417,8 +417,6 @@ function listPane() {
       if (!closed) list.append(...g.map(itemRow));
     }
     const status = unlockedAccounts().map((a) => S.status[a.id]).find((s) => s && !s.online);
-    const start = onboarding();
-    if (start) list.prepend(start);
     if (status) list.prepend(h('div', { className: 'notice warn' }, status.message));
     const probs = unlockedAccounts().flatMap((a) => S.status[a.id]?.problems || []);
     if (probs.length) list.prepend(h('div', { className: 'notice warn' }, probs.join(' ')));
@@ -469,7 +467,12 @@ export async function gate(i) {
 function detailPane() {
   if (S.editing) return editor(S.editing);
   const i = S.sel && findItem(S.sel);
-  if (!i) return h('div', { className: 'empty pick', style: 'margin-top:14vh' }, artSvg('vault'), h('p', {}, 'Pick an item to see it here.'));
+  if (!i) {
+    // with nothing picked, the wide right side holds the Get started checklist while it's there
+    const start = onboarding();
+    if (start) return h('div', { className: 'obpane' }, start);
+    return h('div', { className: 'empty pick', style: 'margin-top:14vh' }, artSvg('vault'), h('p', {}, 'Pick an item to see it here.'));
+  }
   return itemView(i);
 }
 function secretRow(label, value, { k, mono = true, hidden = true, i, extra = [] } = {}) {

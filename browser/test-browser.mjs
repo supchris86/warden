@@ -147,6 +147,12 @@ async function vaultServer(q, r) {
     if (user.device && f.get('newDeviceOtp') !== user.device) return send(400, { ErrorModel: { Message: 'New device verification required' } });
     return send(200, { ...((user.code || user.mail) && { TwoFactorToken: 'remembered' }), access_token: jwt(user.email), refresh_token: jwt(user.email), expires_in: 3600, Key: user.protectedKey });
   }
+  if (path === '/api/two-factor/recover') { // the recovery code turns two-step login off
+    const j = JSON.parse(text), user = users.get(j.email);
+    if (user?.hash !== j.masterPasswordHash || !user.recovery || j.recoveryCode !== user.recovery) return send(400, { ErrorModel: { Message: 'Username, password or recovery code is incorrect. Try again.' } });
+    delete user.code; delete user.mail; delete user.recovery;
+    return send(200, {});
+  }
   if (path === '/api/two-factor/send-email-login') {
     const j = JSON.parse(text), user = users.get(j.email);
     if (user?.hash !== j.masterPasswordHash || !q.headers['device-identifier']) return send(400, { message: 'Username or password is incorrect' });
@@ -2755,7 +2761,7 @@ test('two-step login by email, also after the popup closed to read the mail', as
   await p.close();
   p = await popupTab();
   await shows(p, 'Code emailed to m***@site.example');
-  assert.deepEqual(await p.eval(() => [...document.querySelectorAll('input:not([type=checkbox])')].map((i) => i.value)), [VAULT, user.email, '', ''], 'everything but the password');
+  assert.deepEqual(await p.eval(() => [...document.querySelectorAll('input:not([type=checkbox])')].map((i) => i.value)), [VAULT, user.email, '', '', ''], 'everything but the password'); // server, email, password, code, recovery code
   assert.ok(!JSON.stringify([await storage(p, 'session'), await storage(p, 'local')]).includes('master four'), 'which is stored nowhere');
   await form(p, { 'Master password': 'master four', 'Code emailed': '000000' });
   await logIn(p);
@@ -2763,7 +2769,7 @@ test('two-step login by email, also after the popup closed to read the mail', as
   assert.equal(user.mails, 1, 'no more mail without asking');
   await button(p, 'Send a new code');
   await until('the second mail', () => user.mails === 2);
-  await until('an empty code field', () => p.eval(() => [...document.querySelectorAll('input')].at(-1).value === ''));
+  await until('an empty code field', () => p.eval(() => document.querySelector('input[autocomplete=one-time-code]').value === ''));
   await form(p, { 'Code emailed': user.mail });
   await logIn(p);
   await until('the list', () => has(p, '#search'));
@@ -2825,6 +2831,31 @@ test('two-step login by email, also after the popup closed to read the mail', as
   await button(p, 'Remove', 2);
   await button(p, 'Sure?');
   await until('two vaults', async () => (await storage(p, 'local')).accounts.length === 2);
+  await p.close();
+});
+
+test('two-step login: Verify your identity, and a recovery code turns two-step login off and logs in', async () => {
+  const user = await addUser('rescue@site.example', 'master five', { kdf: 0, kdfIterations: 5000 }, { code: '246810', recovery: 'ABCD1234EFGH5678IJKL9012MNOP' });
+  const p = await popupTab();
+  await toVaults(p);
+  await button(p, 'Add vault');
+  await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master five' });
+  await logIn(p);
+  await shows(p, 'Verify your identity');
+  await shows(p, 'Enter the code from your authenticator app');
+  await shows(p, 'Don\'t ask again on this device for 30 days');
+  if (process.env.SHOTS) await p.shot(`${process.env.SHOTS}/popup-verify.png`);
+  assert.ok(await p.eval(() => [...document.querySelectorAll('label')].find((l) => l.firstChild.textContent === 'Master password').hidden), 'the password is not asked again');
+  await button(p, 'Use your recovery code');
+  await form(p, { 'Recovery code': 'abcd 1234 efgh 5678 ijkl 9012 mnop' }); // as the web vault shows it, spaces and all
+  await button(p, 'Turn off two-step login and log in');
+  await until('the list', () => has(p, '#search'));
+  assert.equal(user.code, undefined, 'two-step login is off');
+  await toVaults(p);
+  const { accounts } = await storage(p, 'local');
+  await button(p, 'Remove', accounts.findIndex((a) => a.email === user.email));
+  await button(p, 'Sure?');
+  await until('removed', async () => (await storage(p, 'local')).accounts.length === accounts.length - 1);
   await p.close();
 });
 
@@ -4002,6 +4033,8 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await shows(v, 'Verification code');
     await sleep(600);
     await v.shot(`${D}/vault-${theme}.png`);
+    await v.eval(() => chrome.storage.local.remove('onboardDismissed')); await reload2(v); await sleep(800);
+    await v.shot(`${D}/vault-onboard-${theme}.png`);
     await navTo(v, 'SSH keys').catch(() => navTo(v, 'Trash')); await sleep(500);
     await v.shot(`${D}/vault-empty-${theme}.png`);
     await navTo(v, 'Trash'); await sleep(500); await v.shot(`${D}/vault-trash-${theme}.png`);

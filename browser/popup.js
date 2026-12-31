@@ -1,5 +1,5 @@
 import * as bw from './bw.js';
-import { ART } from './art.js';
+import { ART, artSvg } from './art.js';
 import { fillTab } from './autofill.js';
 import { withLock, withStateLock, mutateAccounts } from './coord.js';
 
@@ -647,6 +647,17 @@ function loginView(waiting) {
   const err = h('p', { className: 'err' });
   const send = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => form.reportValidity() && submit({ kind: 'send' }) });
   const app = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => { ask({ ...need, provider: 0, message: 'Authenticator code' }); code.focus(); } }, 'Use the authenticator app instead');
+  // "Verify your identity", like Bitwarden's: the code, "Don't ask again on this device for 30 days", and the recovery code
+  const verifySub = h('p', { className: 'muted' });
+  const verifyTop = h('div', { className: 'verifytop', hidden: true }, artSvg('verify'), h('h2', {}, 'Verify your identity'), verifySub);
+  const rememberDevice = h('input', { type: 'checkbox', checked: true });
+  const rememberRow = h('label', { className: 'check', hidden: true }, rememberDevice, 'Don\'t ask again on this device for 30 days');
+  const recovery = h('input', { autocomplete: 'off', spellcheck: false, autocapitalize: 'characters' });
+  const recoveryField = h('label', { hidden: true }, 'Recovery code', recovery,
+    h('small', { className: 'muted' }, 'It turns two-step login off for this account and logs you in. Turn it back on afterwards in your web vault, and keep the new recovery code it gives you.'));
+  let recovering = false;
+  const useRecovery = h('button', { type: 'button', className: 'wide alt', hidden: true, onclick: () => { recovering = !recovering; paintVerify(); (recovering ? recovery : code).focus(); } }, 'Use your recovery code');
+  const orLine = h('p', { className: 'or', hidden: true }, h('span', {}, 'or'));
   let need, cancelled = false, step = waiting ? 2 : 1;
   const ask = (n) => {
     need = n;
@@ -657,7 +668,25 @@ function loginView(waiting) {
     if (n.provider === 0) session.remove('login'); else session.set({ login: n });
     send.hidden = n.provider === 0 && !n.canEmail;
     send.textContent = n.provider === 0 ? 'Email me a code instead' : 'Send a new code';
+    recovering = false;
+    paintVerify();
   };
+  function paintVerify() {
+    const on = !!need;
+    verifyTop.hidden = rememberRow.hidden = !on || recovering;
+    const twoStep = on && need.kind === '2fa';
+    rememberRow.hidden ||= !twoStep;
+    useRecovery.hidden = orLine.hidden = !twoStep;
+    useRecovery.textContent = recovering ? 'Use a verification code' : 'Use your recovery code';
+    recoveryField.hidden = !recovering;
+    recovery.required = recovering;
+    codeField.hidden = !on || recovering;
+    if (recovering) send.hidden = app.hidden = true;
+    else if (on) { app.hidden = need.provider !== 1 || !need.canApp; send.hidden = need.provider === 0 && !need.canEmail; }
+    if (on) verifySub.textContent = need.kind === 'device' ? 'This device is new to your account. Enter the code that was emailed to you.'
+      : need.provider === 1 ? 'Enter the code that was emailed to you' : 'Enter the code from your authenticator app';
+    if (step === 2) paint();
+  }
   // The server is kept as soon as it looks like one (and on Enter, which goes on to the email), so closing the popup
   // to copy the email from somewhere doesn't lose it.
   const keepServer = () => {
@@ -678,11 +707,12 @@ function loginView(waiting) {
     need = null;
     codeField.hidden = send.hidden = app.hidden = true;
     session.remove('login');
+    paintVerify();
   };
   // while a request runs only Cancel works, so its answer is always for what the form shows
   const lock = (on) => {
-    for (const i of [server, email, pw, code]) i.readOnly = on;
-    send.disabled = app.disabled = notYou.disabled = remember.disabled = regionBtn.disabled = on;
+    for (const i of [server, email, pw, code, recovery]) i.readOnly = on;
+    send.disabled = app.disabled = notYou.disabled = remember.disabled = regionBtn.disabled = useRecovery.disabled = rememberDevice.disabled = on;
   };
   const submit = (again) => !btn.disabled && run(btn, err, async () => {
     lock(true);
@@ -690,7 +720,13 @@ function loginView(waiting) {
     // the same vault again (after a master password or KDF change elsewhere) is logged in again in place
     const old = accounts.find((a) => a.server === srv && a.email.toLowerCase() === mail.toLowerCase());
     if (!st.deviceId) await local.set({ deviceId: (st.deviceId = crypto.randomUUID()) }); // one id per install avoids new-device emails
-    const given = !again && need?.server === srv && need.email === mail && { kind: need.kind, provider: need.provider, value: code.value.trim() };
+    if (recovering && need?.server === srv && need.email === mail) { // the recovery code turns two-step login off, then the login goes on without a code
+      await bw.recover(srv, mail, pw.value, recovery.value);
+      need = null; recovering = false; recovery.value = '';
+      await session.remove('login');
+      status('Two-step login is off for this account. Turn it back on in your web vault.');
+    }
+    const given = !again && need?.server === srv && need.email === mail && { kind: need.kind, provider: need.provider, value: code.value.trim(), remember: rememberDevice.checked };
     try {
       const r = await bw.login(srv, mail, pw.value, st.deviceId, again || given, old?.twoFactorToken);
       if (cancelled) return;
@@ -747,8 +783,9 @@ function loginView(waiting) {
   const serverField = field('Server URL', server);
   const step1 = h('div', { className: 'stack' }, field('Email address', email), h('label', { className: 'check' }, remember, 'Remember email'));
   const who = h('p', { className: 'who' });
-  const notYou = h('button', { type: 'button', className: 'link', onclick: () => { step = 1; need = null; codeField.hidden = send.hidden = app.hidden = true; session.remove('login'); paint(); email.focus(); } }, 'Not you?');
-  const step2 = h('div', { className: 'stack' }, field('Master password', pw), codeField, h('div', { className: 'inline' }, send, app));
+  const notYou = h('button', { type: 'button', className: 'link', onclick: () => { step = 1; need = null; recovering = false; codeField.hidden = send.hidden = app.hidden = true; session.remove('login'); paintVerify(); paint(); email.focus(); } }, 'Not you?');
+  const pwField = field('Master password', pw);
+  const step2 = h('div', { className: 'stack' }, verifyTop, pwField, codeField, recoveryField, rememberRow, h('div', { className: 'inline' }, send, app));
   const foot = h('div', { className: 'login-foot' }, regionBtn, regionMenu);
   function paint() {
     serverField.hidden = !(selfHosted && step === 1);
@@ -760,7 +797,9 @@ function loginView(waiting) {
     who.hidden = step !== 2;
     who.replaceChildren(h('span', { className: 'dim' }, 'Logging in as '), h('b', {}, email.value.trim()), h('span', { className: 'dim' }, ` on ${regionName() === 'self-hosted' ? (() => { try { return new URL(server.value.trim()).host; } catch { return 'your server'; } })() : regionName()} · `),
       notYou);
-    btn.textContent = step === 1 ? 'Continue' : 'Log in with master password';
+    // asking for the code: the master password stays only if it's still needed (the popup was closed meanwhile)
+    pwField.hidden = step === 2 && !!need && !!pw.value;
+    btn.textContent = step === 1 ? 'Continue' : need ? (recovering ? 'Turn off two-step login and log in' : 'Continue logging in') : 'Log in with master password';
     alt.hidden = step !== 1;
     foot.hidden = step !== 1;
     paintRegion();
@@ -776,7 +815,7 @@ function loginView(waiting) {
     h('button', { type: 'button', className: 'wide alt', onclick: () => { const d = draft(); if (d) openLoginWindow('passkey', d); } }, icon('key'), 'Log in with passkey'),
     h('button', { type: 'button', className: 'wide alt', onclick: () => { const d = draft(); if (d) openLoginWindow('sso', d); } }, icon('users'), 'Use single sign-on'));
   const form = h('form', { className: 'login', onsubmit: (e) => { e.preventDefault(); if (step === 1) next(); else submit(); } },
-    who, serverField, step1, step2, btn, alt, err);
+    who, serverField, step1, step2, btn, orLine, useRecovery, alt, err);
   render(h('div', { className: 'login-top' }, h('span', { className: 'brand' }, brandMark(), 'Warden'), cancel || themeButton()),
     h('h1', { className: 'login-title' }, accounts.length ? 'Add a vault' : 'Log in'), form, foot);
   paint();
