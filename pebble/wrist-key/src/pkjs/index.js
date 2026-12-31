@@ -117,6 +117,24 @@ Pebble.addEventListener('appmessage', function (e) {
   if (p.ACTION) act(p.ACTION, p.CODE);
 });
 
+function stamp(what) {
+  var d = new Date(), hh = d.getHours(), mm = ('0' + d.getMinutes()).slice(-2);
+  return (hh % 12 || 12) + ':' + mm + (hh < 12 ? ' AM' : ' PM') + (what ? ': ' + what : '');
+}
+// Messages from the settings page while it's open (Core Devices' Pebble app): what's saved now, and Remove.
+Pebble.addEventListener('configmessage', function (e) {
+  var d = e.data;
+  if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { d = {}; } }
+  d = d || {};
+  var s = settings();
+  if (d.removeKey) {
+    s.totp = ''; s.clearPending = true; s.lastSaved = stamp('two-step key removed');
+    localStorage.setItem('wk', JSON.stringify(s));
+    send({ TOTP_CLEAR: 1 }, clearDone);
+  }
+  if (e.respond) e.respond({ hasTotp: !!s.totp, last: s.lastSaved || '' });
+});
+
 Pebble.addEventListener('showConfiguration', function () {
   Pebble.openURL(configPage(settings()));
 });
@@ -142,8 +160,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
   else if (v.totpRemove) { s.totp = ''; s.clearPending = true; msg.TOTP_CLEAR = 1; }
   else if (old.clearPending) s.clearPending = true;
   // What this save did, shown at the top of the settings page next time: proof the phone got it.
-  var d = new Date(), hh = d.getHours(), mm = ('0' + d.getMinutes()).slice(-2);
-  s.lastSaved = (hh % 12 || 12) + ':' + mm + (hh < 12 ? ' AM' : ' PM') + (msg.TOTP_CLEAR ? ': two-step key removed' : msg.TOTP_SECRET ? ': two-step key saved' : '');
+  s.lastSaved = stamp(msg.TOTP_CLEAR ? 'two-step key removed' : msg.TOTP_SECRET ? 'two-step key saved' : '');
   localStorage.setItem('wk', JSON.stringify(s));
   localStorage.removeItem('clay-settings'); // from the old settings page
   send(msg, msg.TOTP_CLEAR ? clearDone : null);

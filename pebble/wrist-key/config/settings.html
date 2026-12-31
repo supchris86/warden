@@ -72,7 +72,19 @@ $('len').onclick=function(e){var v=e.target.getAttribute('data-v');if(v!==null){
 function paintKey(){$('savedRow').hidden=!(s.hasTotp&&!remove);$('keyLabel').textContent=s.hasTotp&&!remove?'Replace the key':'Two-step key'}
 paintKey();
 if(s.last){$('last').hidden=false;$('last').textContent='Last saved '+s.last}
-$('remove').onclick=function(){remove=true;paintKey();save()}; // removes it straight away (and saves the rest as it is)
+// The Pebble app from Core Devices lets this page talk to Wrist Key on the phone while it's open: then Remove works in
+// place and the page shows what's saved now (it may reload the copy it opened with). Other Pebble apps: Remove saves and closes.
+var live=window.Pebble&&typeof window.Pebble.sendMessage==='function';
+function ask(m){return window.Pebble.sendMessage('pkjs',m).then(function(r){if(!r||r.error)throw new Error(r&&r.error||'no answer');return r})}
+function showLast(t){if(t){$('last').hidden=false;$('last').textContent='Last saved '+t}}
+if(live)ask({get:'state'}).then(function(r){s.hasTotp=!!r.hasTotp;remove=false;paintKey();showLast(r.last)}).catch(function(){});
+$('remove').onclick=function(){
+  if(!live){remove=true;paintKey();save();return}
+  $('remove').disabled=true;
+  ask({removeKey:true}).then(function(r){s.hasTotp=false;remove=false;paintKey();showLast(r.last)})
+    .catch(function(){remove=true;paintKey();save()}) // the old way if the message didn't get through
+    .then(function(){$('remove').disabled=false});
+};
 var eyes=document.querySelectorAll('.eye');for(var i=0;i<eyes.length;i++){eyes[i].innerHTML=EYE;eyes[i].onclick=function(){var f=$(this.getAttribute('data-for'));f.type=f.type==='password'?'text':'password'}}
 function valid(t){t=String(t||'').trim();var m=/[?&]secret=([^&]+)/i.exec(t);if(m)t=decodeURIComponent(m[1]);t=t.replace(/[\s=-]/g,'').toUpperCase();return t===''||(/^[A-Z2-7]+$/.test(t)&&t.length*5/8<=64)?t:null}
 function save(){
