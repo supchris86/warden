@@ -31,6 +31,9 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 #app { height: 100%; }
 .shell { display: grid; grid-template-columns: 260px minmax(320px, 380px) 1fr; height: 100%; }
 .shell.wide { grid-template-columns: 260px 1fr; }
+/* Each column scrolls on its own: without this a long list stretches the page and pushes the rail's foot (Settings, Lock) off screen */
+.shell { grid-template-rows: minmax(0, 1fr); }
+.shell > * { min-height: 0; }
 nav.rail { display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; overflow-y: auto; border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 14px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 .brand img { width: 32px; height: 32px; border-radius: 9px; }

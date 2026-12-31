@@ -284,6 +284,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.8.3 | Create > File opens the New file page right in the popup on Windows (a joined Choose file box shows the file's name); the vault tab's sidebar keeps Settings, Sync and Lock on screen when a long list loads |
 | 0.8.2 | The same title row on every popup screen: Add (Create on Send), the full vault, Lock and your account |
 | 0.8.1 | Send: Create opens Text or File, each with a form like Bitwarden's (deletion date, password, access limit, hide email, private note); the link is copied when you save |
 | 0.8.0 | Generator laid out like Bitwarden's and the same everywhere (popup, vault tab, Android): Password, Passphrase, PIN, Username; minimum numbers and special characters; Generator history. The Send tab lists your Sends. Pictures on empty screens |

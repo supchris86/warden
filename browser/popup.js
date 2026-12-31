@@ -1504,8 +1504,11 @@ async function historyView() {
     : [emptyState('history', 'Nothing in your history yet', 'Passwords and usernames you copy from the generator show up here, so you can find one again.')]));
 }
 
-// A file Send is made in its own small window (#sendfile): picking a file would close the toolbar popup.
+// A file Send: on Windows the file picker leaves the toolbar popup open, so the New file page opens right here.
+// Elsewhere (macOS, Linux) the picker closes the popup, so it's made in its own small window (#sendfile).
+const pickerKeepsPopup = /win/i.test(navigator.userAgentData?.platform || navigator.platform || '');
 function openFileSend() {
+  if (pickerKeepsPopup || mode) return sendFormView(true);
   chrome.windows.create({ url: chrome.runtime.getURL('popup.html#sendfile=1'), type: 'popup', width: 400, height: 680, focused: true }).catch((e) => status(e.message));
   if (!mode) window.close();
 }
@@ -1515,7 +1518,11 @@ function sendFormView(isFile = mode === 'sendfile') {
   if (!open.length) return unlockView();
   const name = h('input', { required: true, 'aria-label': 'Send name' });
   const text = h('textarea', { required: true, rows: 3, 'aria-label': 'Text to share' });
-  const file = h('input', { type: 'file', 'aria-label': 'File', onchange: () => { const f = file.files[0]; if (f && !name.value.trim()) name.value = f.name; } });
+  const fileName = h('span', { className: 'fname' }, 'No file selected');
+  const file = h('input', { type: 'file', hidden: true, 'aria-label': 'File to share', onchange: () => {
+    const f = file.files[0]; fileName.textContent = f ? f.name : 'No file selected'; fileName.classList.toggle('chosen', !!f);
+    if (f && !name.value.trim()) name.value = f.name; } });
+  const filePick = h('div', { className: 'filepick' }, h('button', { type: 'button', onclick: () => file.click() }, 'Choose file'), fileName, file);
   const leave = () => (mode === 'sendfile' ? window.close() : sendView());
   const hidden = h('input', { type: 'checkbox', className: 'box' });
   const days = h('select', { 'aria-label': 'Deletion date' }, ...[[1 / 24, '1 hour'], [1, '1 day'], [2, '2 days'], [3, '3 days'], [7, '7 days'], [14, '14 days'], [30, '30 days']]
@@ -1554,7 +1561,7 @@ function sendFormView(isFile = mode === 'sendfile') {
   }); } },
     h('h3', { className: 'sgtitle' }, 'Send details'),
     h('div', { className: 'panel' }, vaultPick ? field('Vault', vaultPick) : '', field('Send name', name, null, true),
-      isFile ? field('File', file, 'Up to 100 MB. It\'s encrypted here before it\'s uploaded.', true) : field('Text to share', text, null, true),
+      isFile ? field('File to share', filePick, 'Up to 100 MB. It\'s encrypted here before it\'s uploaded.', true) : field('Text to share', text, null, true),
       isFile ? '' : h('label', { className: 'gcheck' }, hidden, h('span', {}, 'Hide text by default')),
       field('Deletion date', days, 'The Send will be permanently deleted on this date.', true), field('Who can view', who), pwField),
     h('h3', { className: 'sgtitle' }, 'Additional options'),
@@ -1575,7 +1582,7 @@ async function sendView() {
     const pop = h('div', { className: `pop createpop ${anchorClass}`, hidden: true, onclick: (e) => e.stopPropagation() },
       h('button', { type: 'button', className: 'mi2', onclick: () => { closeMenus(); sendFormView(); } }, icon('note'), h('span', {}, 'Text')),
       h('button', { type: 'button', className: 'mi2', onclick: () => { closeMenus(); openFileSend(); } },
-        icon('attach'), h('span', {}, 'File'), icon('popout')));
+        icon('attach'), h('span', {}, 'File'), pickerKeepsPopup ? '' : icon('popout')));
     return pop;
   };
   const topMenu = createMenu('right'), emptyMenu = createMenu('center');

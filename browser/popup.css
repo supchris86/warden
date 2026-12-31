@@ -464,3 +464,10 @@ button.mi2 span { text-align: left; }
 .pop.createpop button.mi2 { display: grid; grid-template-columns: 18px 1fr auto; justify-items: start; align-items: center; text-align: left; }
 .pop.createpop button.mi2 > span:not(.i) { justify-self: stretch; }
 .sendform input[type=file] { padding: 10px; border: 1px dashed var(--line); border-radius: 14px; background: var(--card-hi); color: var(--fg); width: 100%; }
+
+/* File to share: a Choose file button joined to the file's name */
+.filepick { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 14px; background: var(--card-hi); overflow: hidden; min-height: 46px; }
+.filepick button { flex: none; padding: 0 16px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--card); color: var(--fg); font: 600 14px Geist, system-ui, sans-serif; cursor: pointer; }
+.filepick button:hover { background: var(--line); }
+.filepick .fname { flex: 1; min-width: 0; align-self: center; padding: 0 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filepick .fname.chosen { color: var(--fg); font-weight: 500; }

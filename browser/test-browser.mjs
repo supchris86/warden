@@ -3714,6 +3714,10 @@ test('vault tab: archive, trash, restore, favorites and folders', async () => {
 
 test('vault tab: generator, Send, Watchtower, import, export and settings', async () => {
   const p = await appTab();
+  // a long list scrolls inside its column; the rail's foot (Settings, Lock) stays on screen
+  const footShows = await p.eval(() => { const items = document.querySelector('.items'); if (items) for (let i = 0; i < 400; i++) items.append(Object.assign(document.createElement('div'), { className: 'item', textContent: 'row ' + i }));
+    const rail = document.querySelector('nav.rail').getBoundingClientRect(); return rail.bottom <= innerHeight + 1 && document.scrollingElement.scrollHeight <= innerHeight + 1; });
+  assert.ok(footShows, 'the rail (and its Settings and Lock) stays within the window with a long list');
   await navTo(p, 'Generator');
   await until('a password', () => p.eval(() => document.querySelector('.gen-out')?.textContent.length === 20));
   await button(p, 'PIN');
@@ -3791,7 +3795,9 @@ test('popup: the generator\'s options, its history, the Send tab and the picture
   const w = await b.open(`${b.base}popup.html#sendfile=1`);
   await shows(w, 'New file');
   await w.eval(() => { const dt = new DataTransfer(); dt.items.add(new File(['door: 4321'], 'door.txt', { type: 'text/plain' }));
-    const f = document.querySelector('input[type=file]'); f.files = dt.files; f.dispatchEvent(new Event('change')); document.querySelector('form.sendform').requestSubmit(); });
+    const f = document.querySelector('input[type=file]'); f.files = dt.files; f.dispatchEvent(new Event('change')); });
+  assert.equal(await w.eval(() => document.querySelector('.filepick .fname').textContent), 'door.txt', 'the chosen file\'s name shows');
+  await w.eval(() => document.querySelector('form.sendform').requestSubmit());
   await shows(w, 'Send made', 20e3);
   assert.ok([...ben.sends.values()].some((x) => x.type === 1), 'a file Send on the server');
   await w.close().catch(() => {});
@@ -3869,6 +3875,7 @@ if (process.env.SHOTS) test('screenshots', async () => {
       await button(p, 'Send'); await sleep(900); await p.shot(`${D}/popup-send.png`);
       await p.eval(() => document.querySelector('.empty .anchor button, header button.primary.add').click()); await sleep(300); await p.shot(`${D}/popup-send-menu.png`);
       await p.eval(() => [...document.querySelectorAll('.createpop:not([hidden]) button')].find((b) => b.textContent.includes('Text')).click()); await sleep(400); await p.shot(`${D}/popup-send-new.png`);
+      { const w = await b.open(`${b.base}popup.html#sendfile=1`); await sleep(700); await w.shot(`${D}/popup-send-file.png`); await w.close().catch(() => {}); }
       await button(p, 'Generator'); await sleep(400); await settingRow(p, 'Generator history'); await sleep(400); await p.shot(`${D}/popup-history.png`);
       await button(p, 'Vault');
     }
