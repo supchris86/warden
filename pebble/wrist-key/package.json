@@ -1,7 +1,7 @@
 {
   "name": "wrist-key",
   "author": "supchris86",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},

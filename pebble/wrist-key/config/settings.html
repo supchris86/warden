@@ -72,7 +72,7 @@ function paintKey(){$('savedRow').hidden=!(s.hasTotp&&!remove);$('keyLabel').tex
 paintKey();
 $('remove').onclick=function(){remove=true;paintKey();save()}; // removes it straight away (and saves the rest as it is)
 var eyes=document.querySelectorAll('.eye');for(var i=0;i<eyes.length;i++){eyes[i].innerHTML=EYE;eyes[i].onclick=function(){var f=$(this.getAttribute('data-for'));f.type=f.type==='password'?'text':'password'}}
-function valid(t){t=String(t||'').trim();var m=/[?&]secret=([^&]+)/i.exec(t);if(m)t=decodeURIComponent(m[1]);t=t.replace(/[\s=-]/g,'').toUpperCase();return t===''||/^[A-Z2-7]+$/.test(t)&&t.length*5/8<=64?t:null}
+function valid(t){t=String(t||'').trim();var m=/[?&]secret=([^&]+)/i.exec(t);if(m)t=decodeURIComponent(m[1]);t=t.replace(/[\s=-]/g,'').toUpperCase();return t===''||(/^[A-Z2-7]+$/.test(t)&&t.length*5/8<=64)?t:null}
 function save(){
   var key=valid($('totp').value);
   if(key===null){$('err').textContent="That isn't a two-step key: it uses only the letters A to Z and the digits 2 to 7.";$('totp').focus();return}

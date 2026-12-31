@@ -6,7 +6,11 @@
 var configPage = require('./config');
 
 function settings() {
-  try { return JSON.parse(localStorage.getItem('wk') || '{}'); } catch (e) { return {}; }
+  var s;
+  try { s = JSON.parse(localStorage.getItem('wk') || '{}'); } catch (e) { s = {}; }
+  // 0.3.0 to 0.3.4 saved the word "true" as the two-step key when the box was left empty: drop it and take it off the watch.
+  if (s.totp === 'true') { s.totp = ''; s.clearPending = true; localStorage.setItem('wk', JSON.stringify(s)); }
+  return s;
 }
 
 function send(dict, done) {
@@ -122,8 +126,9 @@ Pebble.addEventListener('webviewclosed', function (e) {
   var s = { url: String(v.url || '').trim() || old.url || '', hook: String(v.hook || '').trim() || old.hook || '',
     codeLen: v.codeLen === undefined ? (old.codeLen === undefined ? 4 : old.codeLen) : parseInt(v.codeLen, 10) || 0, totp: old.totp || '' };
   var msg = { CODE_LEN: s.codeLen };
-  var key = base32(v.totp);
-  if (key && key.length) { s.totp = String(v.totp).trim(); msg.TOTP_SECRET = key; }
+  // Only a typed key (a string) counts: 0.3.0 to 0.3.4 could send true here, which read as the key "TRUE".
+  var key = typeof v.totp === 'string' ? base32(v.totp) : [];
+  if (key && key.length) { s.totp = v.totp.trim(); msg.TOTP_SECRET = key; }
   else if (v.totpRemove) { s.totp = ''; s.clearPending = true; msg.TOTP_CLEAR = 1; }
   else if (old.clearPending) s.clearPending = true;
   localStorage.setItem('wk', JSON.stringify(s));
