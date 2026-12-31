@@ -3808,6 +3808,18 @@ test('popup: the generator\'s options, its history, the Send tab and the picture
   await p.close();
 });
 
+test('vault tab: the shrink button goes back to the popup\'s size', async () => {
+  const p = await appTab();
+  await until('the shrink button', () => has(p, '.brand .shrink'));
+  await p.eval(() => document.querySelector('.brand .shrink').click());
+  // the tab closes, and the popup opens (headless has no toolbar, so it's a popup-sized window)
+  await until('the vault tab to close and the popup to open', async () => {
+    const pages = await b.pages();
+    return !pages.some((t) => t.targetId === p.targetId) && pages.some((t) => /\/popup\.html$/.test(t.url));
+  });
+  for (const t of (await b.pages()).filter((x) => /\/popup\.html$/.test(x.url))) await (await b.attach(t)).close();
+});
+
 test('vault tab: lock, then unlock with a PIN', async () => {
   const p = await appTab('#view=settings');
   await shows(p, 'Set PIN');

@@ -183,7 +183,8 @@ function rail() {
   const folders = allOf('folders'), collections = allOf('collections');
   const pending = Object.values(S.data).reduce((n, d) => n + (d.pending || 0), 0);
   return h('nav', { className: 'rail' },
-    h('div', { className: 'brand' }, h('img', { src: 'icons/48.png', alt: '' }), h('span', {}, 'Warden')),
+    h('div', { className: 'brand' }, h('img', { src: 'icons/48.png', alt: '' }), h('span', {}, 'Warden'),
+      h('button', { className: 'shrink', title: 'Back to the small window', 'aria-label': 'Back to the small window', onclick: shrink }, icon('shrink'))),
     nav('Vault', 'home', { view: 'home' }),
     nav('All items', 'all', { view: 'all' }, count(active)),
     nav('Favorites', 'star', { view: 'favorites' }, count((i) => active(i) && i.favorite)),
@@ -212,6 +213,8 @@ function rail() {
       h('a', { className: 'nav', tabIndex: 0, onclick: () => reload(), title: 'Sync now' }, icon('sync'), h('span', { className: 'lbl' }, S.loading ? 'Syncing…' : 'Sync')),
       h('a', { className: 'nav', tabIndex: 0, onclick: lock }, icon('lock'), h('span', { className: 'lbl' }, 'Lock'))));
 }
+// Back to the toolbar popup's size: the background closes this tab and opens the popup (or a popup-sized window).
+function shrink() { chrome.runtime.sendMessage({ wardenShrink: true }).catch(() => {}); }
 export async function lock() { await V.lockAll(); S.keys = {}; S.data = {}; S.sel = null; S.reprompted.clear(); S.revealed.clear(); render(); }
 
 async function newFolder() {

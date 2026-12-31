@@ -174,12 +174,24 @@ C.commands?.onCommand.addListener(async (command) => {
   }
 });
 
+// The full vault back to the toolbar popup: close its tab, then open the popup in that window. Where the browser
+// won't open the popup for us, a popup-sized window at the top right does the same job.
+async function shrinkTo(tab) {
+  const win = await C.windows.get(tab.windowId).catch(() => null);
+  await C.tabs.remove(tab.id).catch(() => {});
+  try { await C.action.openPopup({ windowId: tab.windowId }); return; } catch { /* fall through */ }
+  const width = 400, height = 600;
+  await C.windows.create({ url: C.runtime.getURL('popup.html'), type: 'popup', width, height, focused: true,
+    ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) });
+}
+
 // --- messages ---------------------------------------------------------------------------------------------------------------------
 
 C.runtime.onMessage.addListener((m, sender) => {
   if (sender.id !== C.runtime.id) return;
   if (m?.wardenClip) scheduleClear().catch(() => {});
   if (m?.wardenSettings) { configureIdle().catch(() => {}); menus().catch(() => {}); }
+  if (m?.wardenShrink && sender.tab) shrinkTo(sender.tab).catch(() => {});
   if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');
 });
 configureIdle().catch(() => {});

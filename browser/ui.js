@@ -17,6 +17,7 @@ export function h(tag, props = {}, ...kids) {
 
 // Icons (24px, stroked), drawn for Warden.
 const PATHS = {
+  shrink: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
   home: 'M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   all: 'M4 6h16M4 12h16M4 18h16',
   star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',

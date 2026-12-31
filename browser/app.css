@@ -37,6 +37,9 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 nav.rail { display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; overflow-y: auto; border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 14px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 .brand img { width: 32px; height: 32px; border-radius: 9px; }
+.brand .shrink { margin-left: auto; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: none; color: var(--muted); }
+.brand .shrink:hover { background: var(--card-hi); color: var(--fg); }
+.brand .shrink svg.i { width: 18px; height: 18px; }
 .rail .sect { margin: 14px 12px 4px; color: var(--muted); font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
 .rail .sect button { padding: 0 6px; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
 .rail .sect button:hover { color: var(--primary); background: none; }
@@ -212,5 +215,5 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4
   .shell { display: block; }
   .card { background: #fff; border: 1px solid #ccc; }
 }
-@media (max-width: 900px) { .shell { grid-template-columns: 72px minmax(280px, 1fr) 1.3fr; } .rail .lbl, .rail .sect, .rail .n, .brand span { display: none; } }
+@media (max-width: 900px) { .shell { grid-template-columns: 72px minmax(280px, 1fr) 1.3fr; } .rail .lbl, .rail .sect, .rail .n, .brand span, .brand .shrink { display: none; } }
 .genchecks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 4px; }
