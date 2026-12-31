@@ -153,8 +153,9 @@ async function start() {
   [st, s, [tab]] = await Promise.all([
     local.get(['accounts', 'used', 'deviceId', 'neverLock', 'server', 'email', 'kdf', 'protectedKey', 'tokens', 'persistKey', 'rememberEmail', 'loginServer', 'settings', 'neverSave']),
     session.get(null), chrome.tabs.query({ active: true, currentWindow: true })]);
-  // The Windows Hello window (#unlock=hello) fills the page you were on, not itself.
+  // The Windows Hello window (#unlock=hello) fills the page you were on, not itself, and fills its own window.
   if (mode === 'unlock') {
+    document.documentElement.dataset.windowed = '1';
     const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
     if (win) [tab] = await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => [tab]);
   }
@@ -824,16 +825,27 @@ function unlockView(opts = {}) {
 
   // Windows Hello can't run inside the toolbar popup (its prompt takes the focus, which closes the popup), so it runs
   // in a popup-sized Warden window that then shows your vault.
-  const helloWindow = () => {
-    chrome.windows.create({ url: chrome.runtime.getURL('popup.html#unlock=hello'), type: 'popup', width: 400, height: 600, focused: true }).catch((e) => status(e.message));
+  // It opens where the toolbar popup was: at the top right of the browser window, not wherever the system puts new windows.
+  const helloWindow = async () => {
+    const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+    const width = 400, height = 600;
+    await chrome.windows.create({ url: chrome.runtime.getURL('popup.html#unlock=hello'), type: 'popup', width, height, focused: true,
+      ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) }).catch((e) => status(e.message));
     if (!mode) window.close();
   };
+  // Windows Hello answers only a focused page: wait until the window has the focus (it may still be opening).
+  const focused = () => (document.hasFocus() ? Promise.resolve() : new Promise((ok) => {
+    const done = () => { window.removeEventListener('focus', done); ok(); };
+    window.addEventListener('focus', done); setTimeout(done, 3000);
+  }));
   const hello = async () => {
     if (mode !== 'unlock') return helloWindow();
+    await focused();
     await run(helloBtn, err, async () => {
       let n = 0;
       const u = await U();
-      for (const a of bios) { await setKey(a, await u.unlockWithBio(a)); n++; }
+      try { for (const a of bios) { await setKey(a, await u.unlockWithBio(a)); n++; } }
+      catch (e) { if (e?.name === 'NotAllowedError' || /timed out or was not allowed/.test(e?.message)) throw new Error('Windows Hello was cancelled or timed out. Press Unlock with Windows Hello to try again, or use your master password.'); throw e; }
       if (!n) throw new Error('Windows Hello isn\'t set up for these vaults');
       await opened('bio');
     }).catch(() => {});

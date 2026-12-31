@@ -490,3 +490,7 @@ button.mi2 span { text-align: left; }
 .lockfoot { margin: 14px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
 .altlogin .ways { display: contents; }
 .lockhead ~ .link { display: block; margin: 12px auto 0; }
+/* the lock screen never scrolls sideways (the Windows Hello window is popup-sized) */
+html:has(.lockhead), html:has(.lockhead) body { overflow-x: hidden; }
+.lockhead ~ * { max-width: 100%; box-sizing: border-box; }
+html[data-windowed] body { width: auto; max-height: none; }

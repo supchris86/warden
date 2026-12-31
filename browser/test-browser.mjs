@@ -3898,6 +3898,11 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await p.shot(`${D}/popup-${theme}.png`);
     await button(p, 'lock'); await shows(p, 'Your vault'); await sleep(300);
     await p.shot(`${D}/popup-locked-${theme}.png`);
+    if (theme === 'dark') {
+      const w = await b.open(`${b.base}popup.html#unlock=hello`); await w.size?.(400, 600); await shows(w, 'Your vault'); await sleep(300);
+      assert.ok(await w.eval(() => document.scrollingElement.scrollWidth <= innerWidth), 'the Windows Hello window does not scroll sideways');
+      await w.shot(`${D}/popup-hello-window.png`); await w.close();
+    }
     await form(p, { 'Master password': 'master one' }); await button(p, 'Unlock'); await shows(p, 'GitHub');
     if (theme === 'dark') {
       await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.title === 'Copy').click());
