@@ -471,3 +471,22 @@ button.mi2 span { text-align: left; }
 .filepick button:hover { background: var(--line); }
 .filepick .fname { flex: 1; min-width: 0; align-self: center; padding: 0 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .filepick .fname.chosen { color: var(--fg); font-weight: 500; }
+
+/* The lock screen, laid out like Bitwarden's: header, picture, "Your vault is locked", the password, the other ways in. */
+.lockhead { display: flex; justify-content: space-between; align-items: center; margin: 0 0 6px; }
+.lockhead .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.lockhead .right { display: inline-flex; align-items: center; gap: 8px; }
+.lockhead button.avatar { --av: var(--primary); display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; font-weight: 700; font-size: 15px; cursor: pointer; }
+.lockintro { display: grid; justify-items: center; gap: 2px; text-align: center; margin: 2px 0 10px; }
+.lockintro .art svg { width: 116px; height: 106px; }
+.lockintro h2 { margin: 6px 0 2px; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.lockintro p { margin: 0; font-size: 13px; }
+.lockform { display: grid; gap: 10px; margin-bottom: 12px; }
+.lockform .err:empty { display: none; }
+.pwbox { position: relative; display: block; margin-top: 6px; }
+.pwbox input { width: 100%; padding-right: 46px; box-sizing: border-box; }
+.eyebtn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.eyebtn:hover { background: var(--card-hi); color: var(--fg); }
+.lockfoot { margin: 14px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
+.altlogin .ways { display: contents; }
+.lockhead ~ .link { display: block; margin: 12px auto 0; }

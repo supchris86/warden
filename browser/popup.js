@@ -152,6 +152,11 @@ async function start() {
   [st, s, [tab]] = await Promise.all([
     local.get(['accounts', 'used', 'deviceId', 'neverLock', 'server', 'email', 'kdf', 'protectedKey', 'tokens', 'persistKey', 'rememberEmail', 'loginServer', 'settings', 'neverSave']),
     session.get(null), chrome.tabs.query({ active: true, currentWindow: true })]);
+  // The Windows Hello window (#unlock=hello) fills the page you were on, not itself.
+  if (mode === 'unlock') {
+    const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+    if (win) [tab] = await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => [tab]);
+  }
   bw.setDefaultMatch?.(st.settings?.uriMatch); // Settings > Autofill > Default URI match detection
   // The toolbar button pressed while the full vault is the tab on screen: back to the small window (that tab closes).
   if (!mode && chrome.runtime.getURL && tab?.url?.startsWith(chrome.runtime.getURL('app.html'))) chrome.runtime.sendMessage({ wardenCloseVaultTab: tab.id }).catch(() => {});
@@ -781,59 +786,127 @@ function loginView(waiting) {
 // The full vault (app.html) in a tab, reusing one that's open.
 const openVault = () => { chrome.runtime.sendMessage({ wardenOpen: true }).catch(() => {}); if (!mode) window.close(); };
 
-function unlockView() {
+// The lock screen, laid out like Bitwarden's: Warden's picture, "Your vault is locked", the master password (with an
+// eye to show it), then the other ways in: a PIN, Windows Hello, single sign-on, and logging out. Like Warden for
+// Android, it starts with the way you unlocked last time (Settings → Account security → "Ask for Windows Hello on
+// launch" turns that off): Windows Hello straight away, or the PIN box.
+function unlockView(opts = {}) {
   if (mode === 'save') return closeSave();
+  if (!(opts && typeof opts === 'object' && !opts.target)) opts = {}; // also an onclick handler
   const todo = locked();
-  const pw = h('input', { type: 'password', required: true });
-  // A PIN set in the full vault's Settings opens the vaults that have one (Argon2id; five wrong tries removes it).
-  const usePin = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => {
-    const pin = h('input', { type: 'password', inputMode: 'numeric', required: true, pattern: '\\d{4,12}' });
-    const pinBtn = h('button', { className: 'primary' }, 'Unlock');
+  const U = () => import('./unlock.js'); // only when a PIN or Windows Hello is used
+  // which vaults have a PIN or Windows Hello is in storage: the screen shows at once and those buttons follow
+  let pins = [], bios = [], canBio = false;
+  const auto = st.settings?.autoBio !== false && !opts.manual;
+  const opened = async (how) => {
+    await local.set({ lastUnlock: how });
+    const problems = await loadVaults();
+    vaultView();
+    if (problems) status(problems);
+    refreshStale();
+  };
+  const me = todo[0] || accounts[0];
+  const avatar = h('button', { type: 'button', className: 'avatar', title: 'Vaults', 'aria-label': 'Vaults', onclick: accountsView },
+    ((me?.label || me?.email || '?').match(/[A-Za-z0-9]/)?.[0] || '?').toUpperCase());
+  const head = h('div', { className: 'lockhead' }, h('span', { className: 'brand' }, brandMark(), 'Warden'), h('span', { className: 'right' }, themeButton(), avatar));
+  const pic = h('div', { className: 'art', 'aria-hidden': 'true' });
+  pic.innerHTML = `<svg viewBox="0 0 120 110" xmlns="http://www.w3.org/2000/svg">${ART.locked}</svg>`;
+  const intro = h('div', { className: 'lockintro' }, pic, h('h2', {}, todo.length > 1 ? 'Your vaults are locked' : 'Your vault is locked'),
+    h('p', { className: 'muted' }, `Locked: ${todo.map((a) => a.label).join(', ')}`));
+  const err = h('p', { className: 'err' });
+  const servers = [...new Set(todo.map((a) => { try { return new URL(a.server).host; } catch { return ''; } }).filter(Boolean))];
+  const foot = servers.length ? h('p', { className: 'lockfoot' }, `Accessing ${servers.join(', ')}`) : '';
+  const logout = h('button', { type: 'button', className: 'wide alt', onclick: async () => {
+    if (logout.dataset.sure !== '1') { logout.dataset.sure = '1'; logout.textContent = 'Log out? Tap again'; return; }
+    for (const a of todo) await removeAccount(a);
+  } }, 'Log out');
+
+  // Windows Hello can't run inside the toolbar popup (its prompt takes the focus, which closes the popup), so it runs
+  // in a popup-sized Warden window that then shows your vault.
+  const helloWindow = () => {
+    chrome.windows.create({ url: chrome.runtime.getURL('popup.html#unlock=hello'), type: 'popup', width: 400, height: 600, focused: true }).catch((e) => status(e.message));
+    if (!mode) window.close();
+  };
+  const hello = async () => {
+    if (mode !== 'unlock') return helloWindow();
+    await run(helloBtn, err, async () => {
+      let n = 0;
+      const u = await U();
+      for (const a of bios) { await setKey(a, await u.unlockWithBio(a)); n++; }
+      if (!n) throw new Error('Windows Hello isn\'t set up for these vaults');
+      await opened('bio');
+    }).catch(() => {});
+  };
+  const helloBtn = h('button', { type: 'button', className: 'wide alt', onclick: hello }, icon('shield'), 'Unlock with Windows Hello');
+
+  function pinForm() {
+    const pin = h('input', { type: 'password', inputMode: 'numeric', required: true, pattern: '\\d{4,12}', autocomplete: 'off' });
+    const pinBtn = h('button', { className: 'primary wide' }, 'Unlock');
     const pinErr = h('p', { className: 'err' });
-    render(title('Warden'), h('form', { onsubmit: (e) => {
+    render(head, intro, h('form', { className: 'lockform', onsubmit: (e) => {
       e.preventDefault();
       run(pinBtn, pinErr, async () => {
-        const U = await import('./unlock.js');
         let n = 0, msg = '';
-        for (const a of todo) if (await U.hasPin(a)) try { await setKey(a, await U.unlockWithPin(a, pin.value)); n++; } catch (x) { msg = x.message; }
+        const u = await U();
+        for (const a of pins) try { await setKey(a, await u.unlockWithPin(a, pin.value)); n++; } catch (x) { msg = x.message; }
         if (!n) throw new Error(msg || 'Wrong PIN');
-        await local.set({ lastUnlock: 'pin' });
-        const problems = await loadVaults();
-        vaultView();
-        if (problems) status(problems);
-        refreshStale();
+        await opened('pin');
       });
-    } }, field('PIN', pin), h('div', { className: 'inline' }, pinBtn, h('button', { type: 'button', onclick: unlockView }, 'Use master password')), pinErr),
-    h('button', { className: 'link', onclick: openVault }, 'Windows Hello: open the vault'));
+    } }, field('PIN', pin), pinBtn, pinErr),
+    h('div', { className: 'altlogin' }, h('div', { className: 'or' }, 'or'),
+      h('button', { type: 'button', className: 'wide alt', onclick: () => unlockView({ manual: true }) }, icon('key'), 'Use master password'),
+      bios.length && canBio ? helloBtn : '', logout),
+    h('button', { className: 'link', onclick: accountsView }, 'Vaults'), foot);
     pin.focus();
-  } }, 'Use PIN');
-  if (globalThis.chrome?.storage?.local) local.get(todo.map((a) => `${a.id}:pin`)).then((got) => { usePin.hidden = !Object.keys(got).length; }).catch(() => {});
-  const btn = h('button', { className: 'primary' }, 'Unlock');
-  const err = h('p', { className: 'err' });
-  const form = h('form', {
-    onsubmit: (e) => {
-      e.preventDefault();
-      run(btn, err, async () => {
-        const opened = await Promise.all(todo.map((a) =>
-          ((from) => bw.unlock(pw.value, a.email, a.kdf, from).then((k) => setKey(a, k, from)))(a.protectedKey).then(() => true, (e) => e)));
-        if (!opened.includes(true)) throw new Error([...new Set(opened.map((e) => e?.message || String(e)))].join('\n'));
-        const problems = await loadVaults();
-        vaultView();
-        if (problems) status(problems);
-        refreshStale();
-      });
-    },
-  },
-    field(`Master password${todo.length > 1 ? ' (tried on every locked vault)' : ''}`, pw),
-    h('p', { className: 'muted' }, `Locked: ${todo.map((a) => a.label).join(', ')}`),
-    h('div', { className: 'inline' }, btn, unlocked().length && h('button', { type: 'button', onclick: vaultView }, 'Skip'), usePin), err);
+  }
+
+  const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
+  const eye = h('button', { type: 'button', className: 'eyebtn', title: 'Show password', 'aria-label': 'Show password', onclick: () => {
+    const show = pw.type === 'password'; pw.type = show ? 'text' : 'password';
+    eye.title = show ? 'Hide password' : 'Show password'; eye.setAttribute('aria-label', eye.title); pw.focus();
+  } }, icon('eye'));
+  const btn = h('button', { className: 'primary wide' }, 'Unlock');
+  const form = h('form', { className: 'lockform', onsubmit: (e) => {
+    e.preventDefault();
+    run(btn, err, async () => {
+      const results = await Promise.all(todo.map((a) =>
+        ((from) => bw.unlock(pw.value, a.email, a.kdf, from).then((k) => setKey(a, k, from)))(a.protectedKey).then(() => true, (e) => e)));
+      if (!results.includes(true)) throw new Error([...new Set(results.map((e) => e?.message || String(e)))].join('\n'));
+      await opened('password');
+    });
+  } },
+    h('label', {}, `Master password${todo.length > 1 ? ' (tried on every locked vault)' : ''}`, h('span', { className: 'pwbox' }, pw, eye)),
+    btn, unlocked().length ? h('button', { type: 'button', className: 'wide', onclick: vaultView }, 'Skip') : '', err);
   // vaults from single sign-on whose organization opens them without a master password: sign in again to unlock
   const viaSso = todo.filter((a) => a.sso && (a.keyConnector || a.trusted || !a.protectedKey));
   const ssoBtns = !pk && viaSso.map((a) => h('button', { type: 'button', className: 'wide alt', onclick: () => openLoginWindow('sso', { server: a.server, email: a.email, sso: a.sso, auto: true }) },
     icon('users'), viaSso.length > 1 ? `Unlock ${a.label} with single sign-on` : 'Unlock with single sign-on'));
-  render(title('Warden'), form, ssoBtns?.length ? h('div', { className: 'altlogin' }, ...ssoBtns) : '', pk ? elsewhere() : h('button', { className: 'link', onclick: accountsView }, 'Vaults'));
+  const usePin = h('button', { type: 'button', className: 'wide alt', onclick: pinForm }, icon('key'), 'Unlock with PIN');
+  if (pk) {
+    render(title('Warden'), intro, form, elsewhere());
+    pw.focus();
+    return fitWindow();
+  }
+  const or = h('div', { className: 'or' }, 'or');
+  const ways = h('span', { className: 'ways' }, ...(ssoBtns || []));
+  render(head, intro, form,
+    h('div', { className: 'altlogin' }, ssoBtns?.length ? or : '', ways, logout),
+    h('button', { className: 'link', onclick: accountsView }, 'Vaults'), foot);
   pw.focus();
-  if (pk) fitWindow();
+  if (!globalThis.chrome?.storage?.local) return;
+  local.get([...todo.flatMap((a) => [`${a.id}:pin`, `${a.id}:bio`]), 'lastUnlock']).then((got) => {
+    if (!form.isConnected) return;
+    pins = todo.filter((a) => got[`${a.id}:pin`]); bios = todo.filter((a) => got[`${a.id}:bio`]);
+    canBio = bios.length > 0 && !!globalThis.PublicKeyCredential;
+    if (pins.length) ways.prepend(usePin);
+    if (canBio) (pins.length ? usePin.after(helloBtn) : ways.prepend(helloBtn));
+    if ((pins.length || canBio) && !or.isConnected) ways.before(or);
+    // Like Warden for Android: straight to the way you unlocked last time (unless you've started typing).
+    if (!auto || pw.value) return;
+    if (mode === 'unlock' && modeKey === 'hello' && canBio) return hello();
+    if (got.lastUnlock === 'bio' && canBio && !mode) return helloWindow();
+    if (got.lastUnlock === 'pin' && pins.length) pinForm();
+  }).catch(() => {});
 }
 
 function accountsView() {
@@ -1383,6 +1456,7 @@ const ART = {
   send: '<rect x="30" y="18" width="52" height="66" rx="8" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M70 18v14h12" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round"/><rect x="44" y="46" width="22" height="16" rx="3" fill="var(--primary)"/><path d="M49 46v-5a6 6 0 0 1 12 0v5" fill="none" stroke="var(--primary)" stroke-width="2.5"/><path d="M64 70 112 44 100 98 86 84 76 96 78 80z" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5" stroke-linejoin="round"/><path d="M78 80 112 44" stroke="var(--fg)" stroke-width="2.5"/>',
   history: '<circle cx="60" cy="58" r="34" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M60 38v20l14 9" fill="none" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><path d="M26 58H18m8 0-6-7m6 7 6-7" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round" fill="none"/><rect x="78" y="76" width="36" height="20" rx="6" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M86 86h2m6 0h2m6 0h2" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/>',
   search: '<rect x="18" y="22" width="70" height="60" rx="10" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M30 40h34M30 52h24M30 64h28" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><circle cx="84" cy="74" r="16" fill="var(--card)" stroke="var(--fg)" stroke-width="3"/><path d="m96 86 12 12" stroke="var(--fg)" stroke-width="4" stroke-linecap="round"/>',
+  locked: '<rect x="30" y="44" width="60" height="50" rx="12" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M42 44V34a18 18 0 0 1 36 0v10" fill="none" stroke="var(--fg)" stroke-width="3"/><rect x="18" y="58" width="84" height="20" rx="10" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M30 68h.01M40 68h.01M50 68h.01" stroke="var(--primary)" stroke-width="6" stroke-linecap="round"/><path d="M62 72h10M78 72h10" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round"/>',
   vault: '<rect x="20" y="24" width="80" height="62" rx="12" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><circle cx="60" cy="55" r="14" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M60 41v-5M60 74v-5M46 55h-5M79 55h-5" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round"/><circle cx="60" cy="55" r="4" fill="var(--primary)"/><path d="M30 86v6M90 86v6" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><path d="m98 20 4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="var(--primary)"/>',
   cards: '<rect x="18" y="34" width="68" height="44" rx="8" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><rect x="34" y="46" width="68" height="44" rx="8" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M34 58h68" stroke="var(--fg)" stroke-width="5"/><path d="M44 76h14" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/>',
 };
@@ -1677,7 +1751,7 @@ async function securityView() {
     status('Windows Hello unlock is off');
     paintBio(false);
   });
-  const askBio = toggle('Ask for Windows Hello on launch', 'When you unlocked with it last time', sx.autoBio !== false, (on) => saveSettings({ autoBio: on }), { indent: true });
+  const askBio = toggle('Unlock the way you did last time', 'Opens straight to Windows Hello or your PIN, like Warden for Android', sx.autoBio !== false, (on) => saveSettings({ autoBio: on }), { indent: true });
   const paintBio = (on) => { askBio.input.disabled = !on; askBio.className = `setting indent${on ? '' : ' off'}`; };
   paintBio(hasBio);
 

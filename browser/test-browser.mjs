@@ -3877,6 +3877,9 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await p.eval(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); });
     await sleep(400);
     await p.shot(`${D}/popup-${theme}.png`);
+    await button(p, 'lock'); await shows(p, 'Your vault'); await sleep(300);
+    await p.shot(`${D}/popup-locked-${theme}.png`);
+    await form(p, { 'Master password': 'master one' }); await button(p, 'Unlock'); await shows(p, 'GitHub');
     if (theme === 'dark') {
       await p.eval(() => [...document.querySelectorAll('button')].find((x) => x.title === 'Copy').click());
       await sleep(200);

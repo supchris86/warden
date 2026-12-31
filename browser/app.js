@@ -108,10 +108,12 @@ async function lockView() {
         const msgs = [];
         for (const a of pins) try { await V.storeKey(a, await U.unlockWithPin(a, pin.value)); n++; } catch (x) { msgs.push(x.message); }
         if (!n) throw new Error(msgs[0] || 'Wrong PIN');
+        await local.set({ lastUnlock: 'pin' });
       } else {
         const msgs = [];
         for (const a of locked) try { await V.unlock(a, pw.value); n++; } catch (x) { msgs.push(x.message); }
         if (!n) throw new Error([...new Set(msgs)].join('\n') || 'Wrong master password');
+        await local.set({ lastUnlock: 'password' });
       }
       await opened(n);
     }, err);
@@ -121,6 +123,7 @@ async function lockView() {
     await busy(bioBtn, async () => {
       let n = 0;
       for (const a of bios) { await V.storeKey(a, await U.unlockWithBio(a)); n++; }
+      if (n) await local.set({ lastUnlock: 'bio' });
       await opened(n);
     }, err);
   }
