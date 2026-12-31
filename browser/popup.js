@@ -799,7 +799,7 @@ function unlockView(opts = {}) {
   const U = () => import('./unlock.js'); // only when a PIN or Windows Hello is used
   // which vaults have a PIN or Windows Hello is in storage: the screen shows at once and those buttons follow
   let pins = [], bios = [], canBio = false;
-  const auto = st.settings?.autoBio !== false && !opts.manual;
+  const auto = st.settings?.autoUnlock === true && !opts.manual; // off unless turned on in Account security
   const opened = async (how) => {
     await local.set({ lastUnlock: how });
     const problems = await loadVaults();
@@ -1756,7 +1756,7 @@ async function securityView() {
     status('Windows Hello unlock is off');
     paintBio(false);
   });
-  const askBio = toggle('Unlock the way you did last time', 'Opens straight to Windows Hello or your PIN, like Warden for Android', sx.autoBio !== false, (on) => saveSettings({ autoBio: on }), { indent: true });
+  const askBio = toggle('Unlock the way you did last time', 'Off: the lock screen waits for you. On: it opens Windows Hello (in a small window) or your PIN by itself', sx.autoUnlock === true, (on) => saveSettings({ autoUnlock: on }), { indent: true });
   const paintBio = (on) => { askBio.input.disabled = !on; askBio.className = `setting indent${on ? '' : ' off'}`; };
   paintBio(hasBio);
 
