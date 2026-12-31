@@ -284,6 +284,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.8.6 | Pressing the toolbar button while the full vault tab is on screen goes back to the small window: the tab closes and the popup stays |
 | 0.8.5 | The login menu opens the moment a login field is focused: Warden starts with the page (not after it finishes loading) and has the page's logins ready in advance; Autofill on page load fills as soon as the form is there |
 | 0.8.4 | A shrink button next to Warden in the full vault's sidebar closes the tab and opens the toolbar popup again (or a popup-sized window where the browser won't open it) |
 | 0.8.3 | Create > File opens the New file page right in the popup on Windows (a joined Choose file box shows the file's name); the vault tab's sidebar keeps Settings, Sync and Lock on screen when a long list loads |

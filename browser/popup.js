@@ -153,6 +153,8 @@ async function start() {
     local.get(['accounts', 'used', 'deviceId', 'neverLock', 'server', 'email', 'kdf', 'protectedKey', 'tokens', 'persistKey', 'rememberEmail', 'loginServer', 'settings', 'neverSave']),
     session.get(null), chrome.tabs.query({ active: true, currentWindow: true })]);
   bw.setDefaultMatch?.(st.settings?.uriMatch); // Settings > Autofill > Default URI match detection
+  // The toolbar button pressed while the full vault is the tab on screen: back to the small window (that tab closes).
+  if (!mode && chrome.runtime.getURL && tab?.url?.startsWith(chrome.runtime.getURL('app.html'))) chrome.runtime.sendMessage({ wardenCloseVaultTab: tab.id }).catch(() => {});
   if (mode === 'pk') {
     if (!(pk = s[`pk:${modeKey}`])) return window.close();
     if (!['create', 'get'].includes(pk.kind) || typeof pk.id !== 'string' || !Number.isInteger(pk.tabId)

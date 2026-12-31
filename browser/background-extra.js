@@ -185,6 +185,17 @@ async function shrinkTo(tab) {
     ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) });
 }
 
+// The toolbar popup opened over the full vault: that tab closes, and the popup stays (or opens again if closing the
+// tab took it away).
+async function closeVaultTab(id) {
+  const tab = await C.tabs.get(id).catch(() => null);
+  if (!tab || !String(tab.url || '').startsWith(C.runtime.getURL('app.html'))) return;
+  await C.tabs.remove(id).catch(() => {});
+  await new Promise((r) => setTimeout(r, 300));
+  const open = await C.runtime.getContexts?.({ contextTypes: ['POPUP'] }).catch(() => null);
+  if (open && !open.length) await C.action.openPopup({ windowId: tab.windowId }).catch(() => {});
+}
+
 // --- messages ---------------------------------------------------------------------------------------------------------------------
 
 C.runtime.onMessage.addListener((m, sender) => {
@@ -192,6 +203,7 @@ C.runtime.onMessage.addListener((m, sender) => {
   if (m?.wardenClip) scheduleClear().catch(() => {});
   if (m?.wardenSettings) { configureIdle().catch(() => {}); menus().catch(() => {}); }
   if (m?.wardenShrink && sender.tab) shrinkTo(sender.tab).catch(() => {});
+  if (Number.isInteger(m?.wardenCloseVaultTab) && !sender.tab) closeVaultTab(m.wardenCloseVaultTab).catch(() => {});
   if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');
 });
 configureIdle().catch(() => {});
