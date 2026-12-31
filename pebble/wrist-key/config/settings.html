@@ -72,18 +72,24 @@ $('len').onclick=function(e){var v=e.target.getAttribute('data-v');if(v!==null){
 function paintKey(){$('savedRow').hidden=!(s.hasTotp&&!remove);$('keyLabel').textContent=s.hasTotp&&!remove?'Replace the key':'Two-step key'}
 paintKey();
 if(s.last){$('last').hidden=false;$('last').textContent='Last saved '+s.last}
-// The Pebble app from Core Devices lets this page talk to Wrist Key on the phone while it's open: then Remove works in
-// place and the page shows what's saved now (it may reload the copy it opened with). Other Pebble apps: Remove saves and closes.
+// Remove takes effect on the page straight away: the tick goes and the key box empties.
+// In Core Devices' Pebble app the page can also tell Wrist Key on the phone, which clears the watch at once;
+// if that doesn't answer within a couple of seconds (or isn't there), the page saves and closes the old way.
 var live=window.Pebble&&typeof window.Pebble.sendMessage==='function';
-function ask(m){return window.Pebble.sendMessage('pkjs',m).then(function(r){if(!r||r.error)throw new Error(r&&r.error||'no answer');return r})}
+function ask(m){
+  return new Promise(function(ok,no){
+    var t=setTimeout(function(){no(new Error('no answer'))},2500);
+    try{window.Pebble.sendMessage('pkjs',m).then(function(r){clearTimeout(t);if(!r||r.error)no(new Error(r&&r.error||'no answer'));else ok(r)},function(e){clearTimeout(t);no(e)})}
+    catch(e){clearTimeout(t);no(e)}
+  });
+}
 function showLast(t){if(t){$('last').hidden=false;$('last').textContent='Last saved '+t}}
-if(live)ask({get:'state'}).then(function(r){s.hasTotp=!!r.hasTotp;remove=false;paintKey();showLast(r.last)}).catch(function(){});
+if(live)ask({get:'state'}).then(function(r){if(!remove){s.hasTotp=!!r.hasTotp;paintKey()}showLast(r.last)}).catch(function(){});
 $('remove').onclick=function(){
-  if(!live){remove=true;paintKey();save();return}
-  $('remove').disabled=true;
-  ask({removeKey:true}).then(function(r){s.hasTotp=false;remove=false;paintKey();showLast(r.last)})
-    .catch(function(){remove=true;paintKey();save()}) // the old way if the message didn't get through
-    .then(function(){$('remove').disabled=false});
+  remove=true;$('totp').value='';$('err').textContent='';paintKey();
+  showLast('just now: two-step key removed');
+  if(!live){save();return}
+  ask({removeKey:true}).then(function(r){s.hasTotp=false;showLast(r.last)}).catch(function(){save()});
 };
 var eyes=document.querySelectorAll('.eye');for(var i=0;i<eyes.length;i++){eyes[i].innerHTML=EYE;eyes[i].onclick=function(){var f=$(this.getAttribute('data-for'));f.type=f.type==='password'?'text':'password'}}
 function valid(t){t=String(t||'').trim();var m=/[?&]secret=([^&]+)/i.exec(t);if(m)t=decodeURIComponent(m[1]);t=t.replace(/[\s=-]/g,'').toUpperCase();return t===''||(/^[A-Z2-7]+$/.test(t)&&t.length*5/8<=64)?t:null}
