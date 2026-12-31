@@ -1,8 +1,10 @@
 {
   "name": "wrist-key",
   "author": "supchris86",
-  "version": "0.3.5",
-  "keywords": ["pebble-app"],
+  "version": "0.3.6",
+  "keywords": [
+    "pebble-app"
+  ],
   "private": true,
   "dependencies": {},
   "pebble": {
@@ -11,14 +13,65 @@
     "sdkVersion": "3",
     "projectType": "native",
     "enableMultiJS": true,
-    "targetPlatforms": ["aplite", "basalt", "chalk", "diorite", "emery", "flint", "gabbro"],
-    "watchapp": { "watchface": false },
-    "capabilities": ["configurable"],
-    "messageKeys": ["ACTION", "CODE", "RESULT_OK", "RESULT_TEXT", "CODE_LEN", "RUNNING", "VERSION", "LAST_BACKUP", "AUTOLOCK", "PC_STATE", "READY", "HA_URL", "WEBHOOK", "TOTP_SECRET", "TOTP_CLEAR", "TOTP_TEXT", "TOTP_REMOVE"],
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "messageKeys": [
+      "ACTION",
+      "CODE",
+      "RESULT_OK",
+      "RESULT_TEXT",
+      "CODE_LEN",
+      "RUNNING",
+      "VERSION",
+      "LAST_BACKUP",
+      "AUTOLOCK",
+      "PC_STATE",
+      "READY",
+      "HA_URL",
+      "WEBHOOK",
+      "TOTP_SECRET",
+      "TOTP_CLEAR",
+      "TOTP_TEXT",
+      "TOTP_REMOVE",
+      "FIRST_RUN"
+    ],
     "resources": {
       "media": [
-        { "type": "bitmap", "name": "IMAGE_MENU_ICON", "file": "images/menu_icon.png", "menuIcon": true, "targetPlatforms": ["aplite", "diorite", "flint"] },
-        { "type": "bitmap", "name": "IMAGE_MENU_ICON", "file": "images/menu_icon_color.png", "targetPlatforms": ["basalt", "chalk", "emery", "gabbro"] }
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true,
+          "targetPlatforms": [
+            "aplite",
+            "diorite",
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon_color.png",
+          "targetPlatforms": [
+            "basalt",
+            "chalk",
+            "emery",
+            "gabbro"
+          ]
+        }
       ]
     }
   }

@@ -110,6 +110,10 @@ Pebble.addEventListener('ready', function () {
 
 Pebble.addEventListener('appmessage', function (e) {
   var p = e.payload;
+  if (p.FIRST_RUN) { // Wrist Key was just installed: start without a two-step key from before
+    var s = settings();
+    if (s.totp || s.clearPending) { s.totp = ''; delete s.clearPending; localStorage.setItem('wk', JSON.stringify(s)); }
+  }
   if (p.ACTION) act(p.ACTION, p.CODE);
 });
 
@@ -119,8 +123,14 @@ Pebble.addEventListener('showConfiguration', function () {
 
 Pebble.addEventListener('webviewclosed', function (e) {
   if (!e || !e.response || e.response === 'CANCELLED') return;
-  var v;
-  try { v = JSON.parse(decodeURIComponent(e.response)); } catch (err) { return; }
+  // The answer as the page sent it (encoded), already decoded, or (some Pebble apps) with the whole pebblejs:// address.
+  var raw = String(e.response), v = null;
+  [raw, (function () { try { return decodeURIComponent(raw); } catch (x) { return raw; } })()].forEach(function (t) {
+    if (v) return;
+    var i = t.indexOf('{');
+    try { v = JSON.parse(i > 0 ? t.slice(i) : t); } catch (x) { v = null; }
+  });
+  if (!v || typeof v !== 'object') return;
   var old = settings();
   // An address or webhook left empty keeps the saved one: only what you change is changed.
   var s = { url: String(v.url || '').trim() || old.url || '', hook: String(v.hook || '').trim() || old.hook || '',

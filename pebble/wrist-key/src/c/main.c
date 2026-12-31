@@ -18,6 +18,9 @@
 #define MAX_CODE 6
 #define PERSIST_TOTP_KEY 10        // the two-step secret's bytes
 #define MAX_TOTP_KEY 64
+#define PERSIST_INSTALLED 11      // set at the first launch: a new install has none
+
+static bool s_first_run;
 
 // ----- state -----
 
@@ -453,7 +456,14 @@ static void inbox(DictionaryIterator *it, void *c) {
   if ((t = dict_find(it, MESSAGE_KEY_CODE_LEN))) s_code_len = t->value->int32 > MAX_CODE ? MAX_CODE : (int)t->value->int32;
   if ((t = dict_find(it, MESSAGE_KEY_AUTOLOCK))) s_autolock = t->value->int32 ? 1 : 0;
   // The two-step secret, decoded on the phone. Kept in the watch's storage so codes work without the phone.
-  if ((t = dict_find(it, MESSAGE_KEY_TOTP_SECRET)) && t->type == TUPLE_BYTE_ARRAY && t->length > 0 && t->length <= MAX_TOTP_KEY) {
+  // A new install: the phone may still have a key from before; it isn't taken, and the phone is told to forget it.
+  bool fresh = s_first_run && dict_find(it, MESSAGE_KEY_READY);
+  if (fresh) {
+    s_first_run = false;
+    DictionaryIterator *out;
+    if (app_message_outbox_begin(&out) == APP_MSG_OK) { dict_write_uint8(out, MESSAGE_KEY_FIRST_RUN, 1); app_message_outbox_send(); }
+  }
+  if (!fresh && (t = dict_find(it, MESSAGE_KEY_TOTP_SECRET)) && t->type == TUPLE_BYTE_ARRAY && t->length > 0 && t->length <= MAX_TOTP_KEY) {
     memcpy(s_totp_key, t->value->data, t->length); s_totp_len = t->length;
     persist_write_data(PERSIST_TOTP_KEY, s_totp_key, s_totp_len);
     totp_ticking();
@@ -524,6 +534,8 @@ static void init(void) {
   window_set_window_handlers(s_totp_win, (WindowHandlers){ .load = totp_load, .unload = totp_unload });
   totp_load_key();
   totp_ticking();
+  s_first_run = !persist_exists(PERSIST_INSTALLED);
+  if (s_first_run) persist_write_int(PERSIST_INSTALLED, 1);
   s_status_win = window_create();
   window_set_window_handlers(s_status_win, (WindowHandlers){ .load = status_load, .unload = status_unload });
 

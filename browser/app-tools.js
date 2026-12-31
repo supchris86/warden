@@ -123,6 +123,8 @@ async function send() {
     iconButton('copy', 'Copy link', () => copy(V.sendLink(acct(s.a), s), 'Link copied', false)),
     iconButton('trash', 'Delete', async () => { if (await confirmDialog('Delete this Send?', 'The link stops working.', 'Delete', true)) { try { await V.deleteSend(acct(s.a), s.id); toast('Deleted'); await reload([acct(s.a)]); } catch (e) { toast(e.message); } } })))
     : h('p', { className: 'muted', style: 'padding:6px 18px' }, 'No Sends yet.');
+  // the popup's Create > File comes here (a file picker would close the popup)
+  if (/[#&]new=file\b/.test(location.hash)) { history.replaceState(null, '', '#view=send'); setTimeout(() => newSend(true), 50); }
   return pane(head('Send', 'Share text or a file by link. It\'s encrypted here, and the key is only in the link.'),
     h('div', { className: 'toolbar' }, h('button', { className: 'primary', onclick: () => newSend(false) }, icon('plus'), 'New text Send'), h('button', { onclick: () => newSend(true) }, icon('attach'), 'New file Send')),
     card(`Your Sends · ${sends.length}`, list));

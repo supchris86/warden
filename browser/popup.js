@@ -211,6 +211,7 @@ async function start() {
   // the popup closes when you go and read the mail with the code: carry on where that login was
   const waiting = !mode && Date.now() - s.login?.at < CODE_LASTS && s.login;
   if (mode === 'login') return altLoginView(modeKey);
+  if (mode === 'sendfile') return unlocked().length ? sendFormView(true) : accounts.length ? unlockView() : loginView();
   if (!accounts.length) return loginView(waiting);
   if (!unlocked().length) return waiting ? loginView(waiting) : unlockView();
   const loading = loadVaults(await session.get(null)); // not s: another window may have synced since
@@ -1496,12 +1497,86 @@ async function historyView() {
     : [emptyState('history', 'Nothing in your history yet', 'Passwords and usernames you copy from the generator show up here, so you can find one again.')]));
 }
 
+// A file Send is made in its own small window (#sendfile): picking a file would close the toolbar popup.
+function openFileSend() {
+  chrome.windows.create({ url: chrome.runtime.getURL('popup.html#sendfile=1'), type: 'popup', width: 400, height: 680, focused: true }).catch((e) => status(e.message));
+  if (!mode) window.close();
+}
+// A text or file Send, laid out like Bitwarden's: details, then additional options; Save makes the link and copies it.
+function sendFormView(isFile = mode === 'sendfile') {
+  const open = unlocked();
+  if (!open.length) return unlockView();
+  const name = h('input', { required: true, 'aria-label': 'Send name' });
+  const text = h('textarea', { required: true, rows: 3, 'aria-label': 'Text to share' });
+  const file = h('input', { type: 'file', 'aria-label': 'File', onchange: () => { const f = file.files[0]; if (f && !name.value.trim()) name.value = f.name; } });
+  const leave = () => (mode === 'sendfile' ? window.close() : sendView());
+  const hidden = h('input', { type: 'checkbox', className: 'box' });
+  const days = h('select', { 'aria-label': 'Deletion date' }, ...[[1 / 24, '1 hour'], [1, '1 day'], [2, '2 days'], [3, '3 days'], [7, '7 days'], [14, '14 days'], [30, '30 days']]
+    .map(([v, l]) => h('option', { value: String(v), selected: v === 7 }, l)));
+  const pwBox = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': 'Password' });
+  const pwField = h('label', { className: 'gfield', hidden: true }, h('b', {}, 'Password'), pwBox, h('small', {}, 'Share it some other way than the link.'));
+  const who = h('select', { 'aria-label': 'Who can view', onchange: () => { pwField.hidden = who.value !== 'password'; if (!pwField.hidden) pwBox.focus(); } },
+    h('option', { value: 'anyone' }, 'Anyone with the link'), h('option', { value: 'password' }, 'Anyone with a password'));
+  const views = h('input', { type: 'number', min: 1, 'aria-label': 'Maximum access count' });
+  const hideEmail = h('input', { type: 'checkbox', className: 'box' });
+  const note = h('textarea', { rows: 3, 'aria-label': 'Private note' });
+  const vaultPick = open.length > 1 ? h('select', { 'aria-label': 'Vault' }, ...open.map((a) => h('option', { value: a.id }, a.label || a.email))) : null;
+  const field = (label, el, hint, req) => h('label', { className: 'gfield' }, h('b', {}, label, req ? h('span', { className: 'req' }, ' *') : ''), el, hint ? h('small', {}, hint) : '');
+  const saveBtn = h('button', { type: 'submit', className: 'primary' }, 'Save');
+  const err = h('p', { className: 'err' });
+  const form = h('form', { className: 'sendform', onsubmit: (e) => { e.preventDefault(); run(saveBtn, err, async () => {
+    if (!name.value.trim()) { name.focus(); throw new Error('Give it a name'); }
+    if (!isFile && !text.value) { text.focus(); throw new Error('Type the text to share'); }
+    if (isFile && !file.files[0]) throw new Error('Choose a file');
+    if (isFile && file.files[0].size > 100 * 1024 * 1024) throw new Error('Files can be up to 100 MB');
+    if (who.value === 'password' && !pwBox.value) { pwBox.focus(); throw new Error('Choose a password'); }
+    const a = vaultPick ? open.find((x) => x.id === vaultPick.value) : open[0];
+    const V = await import('./vault.js');
+    const made = await V.createSend(a, keys[a.id], { name: name.value.trim(), ...(isFile ? { file: file.files[0] } : { text: text.value, hidden: hidden.checked }), days: Number(days.value),
+      password: who.value === 'password' ? pwBox.value : null, maxViews: Number(views.value) || null, hideEmail: hideEmail.checked, notes: note.value.trim() || null });
+    const link = V.sendLink(a, made);
+    await navigator.clipboard.writeText(link).catch(() => {});
+    await V.sync(a, keys[a.id]).catch(() => {}); // so the Send tab lists it
+    if (mode === 'sendfile') {
+      render(title('Warden'), h('div', { className: 'altdone' }, icon('send'), h('h2', {}, 'Send made'), h('p', { className: 'muted' }, 'Its link is copied. Paste it to whoever it\'s for.')),
+        h('button', { className: 'primary wide', onclick: () => window.close() }, 'Close'));
+      return;
+    }
+    await sendView();
+    status('Send made, and its link copied');
+  }); } },
+    h('h3', { className: 'sgtitle' }, 'Send details'),
+    h('div', { className: 'panel' }, vaultPick ? field('Vault', vaultPick) : '', field('Send name', name, null, true),
+      isFile ? field('File', file, 'Up to 100 MB. It\'s encrypted here before it\'s uploaded.', true) : field('Text to share', text, null, true),
+      isFile ? '' : h('label', { className: 'gcheck' }, hidden, h('span', {}, 'Hide text by default')),
+      field('Deletion date', days, 'The Send will be permanently deleted on this date.', true), field('Who can view', who), pwField),
+    h('h3', { className: 'sgtitle' }, 'Additional options'),
+    h('div', { className: 'panel' }, field('Maximum access count', views, 'No one can view this Send after the limit is reached.'),
+      h('label', { className: 'gcheck' }, hideEmail, h('span', {}, 'Hide my email address from recipients')),
+      field('Private note', note, 'Only you see this.')),
+    err,
+    h('div', { className: 'formbar' }, saveBtn, h('button', { type: 'button', onclick: leave }, 'Cancel')));
+  renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar sub' }, iconBtn('back', 'Back', 'back', leave), h('h1', {}, isFile ? 'New file' : 'New text'))),
+    h('main', { className: 'scroll' }, form, h('p', { id: 'status', className: 'err' })), mode === 'sendfile' ? '' : tabs('Send'));
+  name.focus();
+}
+
 // --- Send: the open vaults' Sends, newest first; making one happens in the vault tab -------------------------------------------
 async function sendView() {
-  const create = () => { chrome.runtime.sendMessage({ wardenOpen: 'view=send' }).catch(() => {}); if (!mode) window.close(); };
+  // Create: Text (made right here) or File (in the vault tab: a file picker would close the popup)
+  const createMenu = (anchorClass) => {
+    const pop = h('div', { className: `pop createpop ${anchorClass}`, hidden: true, onclick: (e) => e.stopPropagation() },
+      h('button', { type: 'button', className: 'mi2', onclick: () => { closeMenus(); sendFormView(); } }, icon('note'), h('span', {}, 'Text')),
+      h('button', { type: 'button', className: 'mi2', onclick: () => { closeMenus(); openFileSend(); } },
+        icon('attach'), h('span', {}, 'File'), icon('popout')));
+    return pop;
+  };
+  const topMenu = createMenu('right'), emptyMenu = createMenu('center');
+  const create = (pop) => toggleMenu(pop);
   const list = h('div', { className: 'list' }, h('p', { className: 'context' }, 'Opening…'));
   renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Send'),
-    h('div', { className: 'tools' }, h('button', { type: 'button', className: 'primary add', onclick: create }, icon('plus'), 'Create')))),
+    h('div', { className: 'tools' }, h('button', { type: 'button', className: 'primary add', 'aria-haspopup': 'menu', onclick: create(topMenu) }, icon('plus'), 'Create')))),
+    topMenu, // outside the frosted header, which would show through it
     h('main', { className: 'scroll' }, list, h('p', { id: 'status', className: 'err' })), tabs('Send'));
   const V = await import('./vault.js');
   const sends = [];
@@ -1511,7 +1586,7 @@ async function sendView() {
   }
   sends.sort((x, y) => String(y.raw?.revisionDate || '').localeCompare(String(x.raw?.revisionDate || '')));
   if (!sends.length) return list.replaceChildren(emptyState('send', 'Send sensitive information safely', 'Share text or a file with anyone, on any device. It stays end-to-end encrypted, and the link stops working when it expires.',
-    h('button', { type: 'button', className: 'quiet', onclick: create }, 'Create Send')));
+    h('span', { className: 'anchor' }, h('button', { type: 'button', className: 'quiet', 'aria-haspopup': 'menu', onclick: create(emptyMenu) }, 'Create Send'), emptyMenu)));
   const day = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
   list.replaceChildren(h('section', { className: 'sect' }, h('h2', {}, h('span', {}, 'All Sends'), h('span', { className: 'count' }, String(sends.length))),
     ...sends.map((x) => h('div', { className: 'row card' },

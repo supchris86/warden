@@ -165,6 +165,8 @@ async function vaultServer(q, r) {
     const f = { ...user.folders.get(folderId), name: JSON.parse(text).name, revisionDate: revision() }; user.folders.set(folderId, f); return send(200, f);
   }
   if (path === '/api/sends' && q.method === 'POST') { const sd = { ...JSON.parse(text), id: crypto.randomUUID(), accessId: `a${user.sends.size}`, accessCount: 0, revisionDate: revision() }; user.sends.set(sd.id, sd); return send(200, sd); }
+  if (path === '/api/sends/file/v2' && q.method === 'POST') { const j = JSON.parse(text); delete j.fileLength; const sd = { ...j, id: crypto.randomUUID(), accessId: `a${user.sends.size}`, accessCount: 0, revisionDate: revision() }; user.sends.set(sd.id, sd); return send(200, { fileUploadType: 0, url: `/sends/${sd.id}/file/f1`, sendResponse: sd }); }
+  if (/^\/api\/sends\/[\w-]+\/file\/f1$/.test(path) && q.method === 'POST') return send(200);
   const sendId = path.match(/^\/api\/sends\/([\w-]+)$/)?.[1];
   if (sendId && q.method === 'DELETE') return user.sends.delete(sendId), send(200);
   if (path === '/api/auth-requests') return send(200, { data: user.authRequests || [] });
@@ -3771,6 +3773,28 @@ test('popup: the generator\'s options, its history, the Send tab and the picture
   await button(p, 'Send');
   await shows(p, 'Door code');
   await button(p, 'copy link');
+  // Create > Text: the form, then Save makes the Send and lists it
+  const before = ben.sends.size;
+  await p.eval(() => document.querySelector('header button.primary.add').click());
+  await until('the menu', () => p.eval(() => [...document.querySelectorAll('.createpop')].some((m) => !m.hidden)));
+  await p.eval(() => [...document.querySelectorAll('.createpop:not([hidden]) button')].find((b) => b.textContent.includes('Text')).click());
+  await shows(p, 'Send details');
+  await p.eval(() => { const set = (l, v) => { const e = document.querySelector(`[aria-label="${l}"]`); e.value = v; e.dispatchEvent(new Event('change')); };
+    set('Send name', 'Gate code'); set('Text to share', '8642'); set('Who can view', 'password'); set('Password', 'opensesame'); set('Maximum access count', '3');
+    document.querySelector('form.sendform').requestSubmit(); });
+  await until('the new Send on the server', async () => ben.sends.size === before + 1);
+  const made = [...ben.sends.values()].at(-1);
+  assert.equal(made.maxAccessCount, 3);
+  assert.ok(made.password, 'with a password');
+  await shows(p, 'Gate code');
+  // Create > File opens its own window (a file picker would close the popup); the file is encrypted and uploaded
+  const w = await b.open(`${b.base}popup.html#sendfile=1`);
+  await shows(w, 'New file');
+  await w.eval(() => { const dt = new DataTransfer(); dt.items.add(new File(['door: 4321'], 'door.txt', { type: 'text/plain' }));
+    const f = document.querySelector('input[type=file]'); f.files = dt.files; f.dispatchEvent(new Event('change')); document.querySelector('form.sendform').requestSubmit(); });
+  await shows(w, 'Send made', 20e3);
+  assert.ok([...ben.sends.values()].some((x) => x.type === 1), 'a file Send on the server');
+  await w.close().catch(() => {});
   // searching for nothing shows a picture
   await button(p, 'Vault');
   await p.eval(() => { const q = document.getElementById('search'); q.value = 'zzzz-nothing'; q.dispatchEvent(new Event('input')); });
@@ -3843,6 +3867,8 @@ if (process.env.SHOTS) test('screenshots', async () => {
       }
       await button(p, 'Generator'); await sleep(400); await p.shot(`${D}/popup-generator.png`);
       await button(p, 'Send'); await sleep(900); await p.shot(`${D}/popup-send.png`);
+      await p.eval(() => document.querySelector('.empty .anchor button, header button.primary.add').click()); await sleep(300); await p.shot(`${D}/popup-send-menu.png`);
+      await p.eval(() => [...document.querySelectorAll('.createpop:not([hidden]) button')].find((b) => b.textContent.includes('Text')).click()); await sleep(400); await p.shot(`${D}/popup-send-new.png`);
       await button(p, 'Generator'); await sleep(400); await settingRow(p, 'Generator history'); await sleep(400); await p.shot(`${D}/popup-history.png`);
       await button(p, 'Vault');
     }

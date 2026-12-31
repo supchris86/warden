@@ -28,7 +28,7 @@ which it gets from your phone.
 | Where | What |
 | --- | --- |
 | Watch | The code length, and your Vaultwarden two-step key if you add one (in the watch's app storage). |
-| Phone (Pebble app settings) | Your Home Assistant address, the webhook ID and the two-step key (so it's sent to the watch again each time Wrist Key starts: a watch that missed it, or a reinstall, gets it back). |
+| Phone (Pebble app settings) | Your Home Assistant address, the webhook ID and the two-step key (so it's sent to the watch again each time Wrist Key starts, in case the watch missed it). A new install of Wrist Key starts without a key: the phone forgets the old one. |
 | Home Assistant `secrets.yaml` | The webhook ID and the unlock code. |
 | PC | Your Bitwarden master password, encrypted with Windows DPAPI (only your Windows account can read it). |
 

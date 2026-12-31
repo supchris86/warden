@@ -511,7 +511,7 @@ export async function createSend(a, userKey, opts) {
   const body = {
     type: opts.file ? 1 : 0, key: await bw.encrypt(material, userKey), name: await bw.encrypt(opts.name || 'Send', key),
     notes: opts.notes ? await bw.encrypt(opts.notes, key) : null, maxAccessCount: opts.maxViews || null, expirationDate: null,
-    deletionDate: deletion, disabled: false, hideEmail: false, password: opts.password ? await sendHash(opts.password, material) : null,
+    deletionDate: deletion, disabled: false, hideEmail: !!opts.hideEmail, password: opts.password ? await sendHash(opts.password, material) : null,
   };
   let saved;
   if (opts.file) {

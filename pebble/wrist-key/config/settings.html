@@ -56,7 +56,7 @@ a{color:var(--primary);font-weight:600;text-decoration:none}
 <label class="row"><b id="keyLabel">Two-step key</b><span class="pw"><input id="totp" type="password" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="JBSW Y3DP EHPK 3PXP"><button type="button" class="eye" data-for="totp">EYE</button></span>
 <small>In the Vaultwarden web vault: Settings, Security, Two-step login, Authenticator app. Copy the key under the QR code (or the otpauth:// link).</small><p class="err" id="err"></p></label>
 </div>
-<p class="note">The key is kept on your watch (so codes work without your phone) and in the Pebble app's settings for Wrist Key, so it comes back after reinstalling. Setup guide: <a href="https://github.com/supchris86/warden/tree/main/pebble/wrist-key">github.com/supchris86/warden</a></p>
+<p class="note">The key is kept on your watch (so codes work without your phone) and in the Pebble app's settings for Wrist Key, so a watch that missed it gets it the next time. A new install of Wrist Key starts without one. Setup guide: <a href="https://github.com/supchris86/warden/tree/main/pebble/wrist-key">github.com/supchris86/warden</a></p>
 
 <button type="button" class="save" id="save">Save</button>
 <script>

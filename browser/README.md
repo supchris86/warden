@@ -54,7 +54,10 @@ vault tab) and **Settings** (your vaults, Never lock, appearance, lock, Cards & 
 to 128, A-Z, a-z, 0-9 and symbols, minimum numbers and special characters, avoid ambiguous characters), Passphrase
 (number of words, separator, capitalize, include number), PIN and Username (random word, plus addressed email,
 catch-all email, forwarded email alias), with ↻ and copy next to the result and **Generator history**. The two share
-their settings. **Send** lists your Sends with Copy link, and Create opens the vault tab. Screens with nothing on them
+their settings. **Send** lists your Sends with Copy link. **Create** opens a menu: **Text** is a form right in the popup (name, text,
+hide it by default, deletion date, anyone with the link or with a password, maximum access count, hide your email,
+private note); **File** opens the same form in its own small window, since picking a file would close the popup. Save
+makes the link and copies it. Screens with nothing on them
 yet (no Sends, no history, no matching items, an empty vault) show a small picture and what to do.
 
 <p>
@@ -281,6 +284,7 @@ exports), `backup.js`, `unlock.js` (PIN and Windows Hello), `formfill.js` (cards
 
 | Version | What's new |
 |---|---|
+| 0.8.1 | Send: Create opens Text or File, each with a form like Bitwarden's (deletion date, password, access limit, hide email, private note); the link is copied when you save |
 | 0.8.0 | Generator laid out like Bitwarden's and the same everywhere (popup, vault tab, Android): Password, Passphrase, PIN, Username; minimum numbers and special characters; Generator history. The Send tab lists your Sends. Pictures on empty screens |
 | 0.7.0 | Warden takes over Brave's **Offer to save passwords and passkeys** (offered once in the vault, and in Settings > Autofill), says when another extension like Bitwarden has it, and keeps it after a restart |
 | 0.6.2 | Fix: after logging in, the popup stayed as small as the login screen had made it |
