@@ -815,7 +815,7 @@ function unlockView(opts = {}) {
     refreshStale();
   };
   const me = todo[0] || accounts[0];
-  const avatar = h('button', { type: 'button', className: 'avatar', title: 'Vaults', 'aria-label': 'Vaults', onclick: accountsView },
+  const avatar = h('button', { type: 'button', className: 'avatar', title: 'Account actions', 'aria-label': 'Account actions', onclick: accountActionsView },
     ((me?.label || me?.email || '?').match(/[A-Za-z0-9]/)?.[0] || '?').toUpperCase());
   const head = h('div', { className: 'lockhead' }, h('span', { className: 'brand' }, brandMark(), 'Warden'), h('span', { className: 'right' }, themeButton(), avatar));
   const pic = h('div', { className: 'art', 'aria-hidden': 'true' });
@@ -851,6 +851,7 @@ function unlockView(opts = {}) {
   const hello = async () => {
     if (mode !== 'unlock') return helloWindow();
     await focused();
+    await new Promise((ok) => setTimeout(ok, 200)); // let the new window settle before Windows Hello takes over
     await run(helloBtn, err, async () => {
       let n = 0;
       const u = await U();
@@ -925,11 +926,49 @@ function unlockView(opts = {}) {
     if (canBio) (pins.length ? usePin.after(helloBtn) : ways.prepend(helloBtn));
     if ((pins.length || canBio) && !or.isConnected) ways.before(or);
     // Like Warden for Android: straight to the way you unlocked last time (unless you've started typing).
-    if (!auto || pw.value) return;
+    // You pressed Windows Hello to get here, so the window asks for it straight away: one press, not two.
     if (mode === 'unlock' && modeKey === 'hello' && canBio) return hello();
+    if (!auto || pw.value) return;
     if (got.lastUnlock === 'bio' && canBio && !mode) return helloWindow();
     if (got.lastUnlock === 'pin' && pins.length) pinForm();
   }).catch(() => {});
+}
+
+// Account actions, opened from your initials (like Bitwarden's): your vaults with their server and whether they're open,
+// adding one, and Lock now / Log out. "Manage vaults" is the list for renaming, reordering and removing.
+function accountActionsView() {
+  if (mode === 'save') return closeSave();
+  const me = accounts[0];
+  const back = () => (unlocked().length ? vaultView() : unlockView({ manual: true }));
+  const host = (a) => { try { return new URL(a.server).host; } catch { return a.server || ''; } };
+  const card = (a) => {
+    const open = !!keys[a.id];
+    return h('button', { type: 'button', className: 'actcard', title: open ? 'Open your vault' : 'Unlock', onclick: () => (open ? vaultView() : unlockView({ manual: true })) },
+      h('span', { className: 'av' }, initials(a)),
+      h('span', { className: 'who' }, h('b', {}, a.email), h('small', {}, accounts.length > 1 && a.label !== a.email ? `${a.label} · ${host(a)}` : host(a)),
+        h('em', { className: open ? 'on' : '' }, open ? 'unlocked' : 'locked')),
+      icon(open ? 'checkcircle' : 'lock'));
+  };
+  const logout = h('button', { type: 'button', className: 'actrow', onclick: async () => {
+    if (!logout.classList.contains('sure')) {
+      logout.classList.add('sure');
+      logout.lastChild.textContent = accounts.length > 1 ? `Log out of all ${accounts.length} vaults? Tap again` : 'Log out? Tap again';
+      return;
+    }
+    for (const a of [...accounts]) await removeAccount(a);
+  } }, icon('logout'), h('span', {}, 'Log out'));
+  render(
+    h('div', { className: 'acthead' },
+      h('button', { type: 'button', className: 'back', title: 'Back', 'aria-label': 'Back', onclick: back }, icon('back')),
+      h('h1', {}, 'Account actions'),
+      h('button', { type: 'button', className: 'me', 'data-initials': initials(me), title: 'Your vault', 'aria-label': 'Your vault', onclick: back })),
+    ...accounts.map(card),
+    h('p', { className: 'actsec' }, 'Available accounts'),
+    h('button', { type: 'button', className: 'actrow', onclick: () => loginView() }, icon('plus'), h('span', {}, 'Add account')),
+    h('button', { type: 'button', className: 'actrow', onclick: accountsView }, icon('users'), h('span', {}, 'Manage vaults')),
+    h('p', { className: 'actsec' }, 'Options'),
+    unlocked().length ? h('button', { type: 'button', className: 'actrow', onclick: async () => { await lockAll(); } }, icon('lock'), h('span', {}, 'Lock now')) : '',
+    logout);
 }
 
 function accountsView() {
@@ -1247,8 +1286,8 @@ function headBar(name, primary) {
       primary || h('button', { type: 'button', className: 'primary add', title: 'Add a login', onclick: () => editView(null) }, icon('plus'), 'Add'),
       iconBtn('popout', 'Open the full vault in a tab: every item type, tools and settings', 'vault', openVault),
       iconBtn('lock', 'Lock all vaults', 'lock', lockAll),
-      h('button', { type: 'button', className: 'me', 'data-initials': initials(me), title: multi ? `Your vaults (${accounts.length})` : 'Your vault', 'aria-label': multi ? `Your vaults (${accounts.length})` : 'Your vault', onclick: accountsView },
-        h('span', { className: 'sr' }, multi ? `Vaults (${accounts.length})` : 'Vaults'))));
+      h('button', { type: 'button', className: 'me', 'data-initials': initials(me), title: 'Account actions', 'aria-label': 'Account actions', onclick: accountActionsView },
+        h('span', { className: 'sr' }, 'Account actions'))));
 }
 
 /** The bottom tabs, on the Vault, Generator and Settings screens. */

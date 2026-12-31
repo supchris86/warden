@@ -551,9 +551,16 @@ const form = (page, fields) => page.eval((f) => {
 }, fields);
 // The sign-in form's main button: Continue (straight on when the password is filled in too), then Log in with master password
 const logIn = (page) => page.eval(() => document.querySelector('form.login button.primary').click());
+// From the vault list to Vaults (rename, reorder, remove): your initials open Account actions, then Manage vaults
+const toVaults = async (page) => {
+  await until('the account button', () => page.eval(() => !!document.querySelector('button.me, button.avatar, button.link')));
+  await page.eval(() => (document.querySelector('button.me') || document.querySelector('button.avatar')).click());
+  await until('Account actions', () => page.eval(() => document.body.textContent.includes('Manage vaults')));
+  await page.eval(() => [...document.querySelectorAll('button')].find((x) => x.textContent === 'Manage vaults').click());
+};
 // Renames the nth vault in Vaults (its name is the box on its row), and goes back to the list
 const renameVault = async (page, n, name) => {
-  await page.eval(() => [...document.querySelectorAll('button')].find((x) => /^Vaults( \(\d+\))?$/.test(x.textContent)).click());
+  await toVaults(page);
   await until('the vault list', () => page.eval(() => document.querySelectorAll('.row input').length > 0));
   await page.eval(([i, v]) => { const box = document.querySelectorAll('.row input')[i]; box.value = v; box.dispatchEvent(new Event('change')); }, [n, name]);
   await until(`the name ${name}`, async () => (await storage(page, 'local')).accounts[n].label === name);
@@ -641,7 +648,7 @@ test('log in: wrong password, then right', async () => {
 
 test('add a second vault with two-step login', async () => {
   const p = await popupTab();
-  await button(p, 'Vaults');
+  await toVaults(p);
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: work.email, 'Master password': 'master two' });
   await logIn(p);
@@ -2629,7 +2636,7 @@ test('vaults: rename, reorder, theme', async () => {
   assert.equal(await p.eval(() => document.documentElement.dataset.theme), dark ? 'light' : 'dark');
   await button(p, dark ? 'Dark' : 'Light');
   await button(p, 'Vault');
-  await button(p, 'Vaults (2)');
+  await toVaults(p);
   await p.eval(() => { const i = document.querySelector('.row input'); i.value = 'Casa'; i.dispatchEvent(new Event('change')); });
   await until('the new label', async () => (await storage(p, 'local')).accounts[0].label === 'Casa');
   await button(p, '↓');
@@ -2726,7 +2733,7 @@ test('an expired token is refreshed; a dead session says to log in again', async
 
 test('logging in to an added vault again repairs it, with the remembered second step', async () => {
   const p = await popupTab();
-  await button(p, 'Vaults (2)');
+  await toVaults(p);
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: work.email.toUpperCase(), 'Master password': 'master two' });
   users.set(work.email.toUpperCase(), work);
@@ -2740,7 +2747,7 @@ test('logging in to an added vault again repairs it, with the remembered second 
 test('two-step login by email, also after the popup closed to read the mail', async () => {
   const user = await addUser('mail@site.example', 'master four', { kdf: 0, kdfIterations: 5000 }, { mail: 'none yet', mails: 0 });
   let p = await popupTab();
-  await button(p, 'Vaults (2)');
+  await toVaults(p);
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master four' });
   await logIn(p);
@@ -2766,7 +2773,7 @@ test('two-step login by email, also after the popup closed to read the mail', as
   user.code = '654321';
   await p.eval(async () => { const { accounts } = await chrome.storage.local.get('accounts'); delete accounts[2].twoFactorToken; await chrome.storage.local.set({ accounts }); });
   await reload(p);
-  await button(p, 'Vaults (3)');
+  await toVaults(p);
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master four' });
   await logIn(p);
@@ -2814,7 +2821,7 @@ test('two-step login by email, also after the popup closed to read the mail', as
   server.delay = null;
   go();
   await until('the list after logging in', () => has(p, '#search'));
-  await button(p, 'Vaults (3)');
+  await toVaults(p);
   await button(p, 'Remove', 2);
   await button(p, 'Sure?');
   await until('two vaults', async () => (await storage(p, 'local')).accounts.length === 2);
@@ -2824,7 +2831,7 @@ test('two-step login by email, also after the popup closed to read the mail', as
 test('a new device code is asked for', async () => {
   const user = await addUser('nowy.łukasz@site.example', 'master three', { kdf: 0, kdfIterations: 5000 }, { device: '777777' }); // and a letter that a type=email field refuses
   let p = await popupTab();
-  await button(p, 'Vaults (2)');
+  await toVaults(p);
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master three' });
   await logIn(p);
@@ -2841,7 +2848,7 @@ test('a new device code is asked for', async () => {
   await form(p, { 'Code emailed': '777777' });
   await logIn(p);
   await until('the list', () => has(p, '#search'));
-  await button(p, 'Vaults (3)');
+  await toVaults(p);
   await button(p, 'Remove', 2);
   await button(p, 'Sure?');
   await until('two vaults', async () => (await storage(p, 'local')).accounts.length === 2);
@@ -2870,7 +2877,7 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   await addCipher(user, { name: 'Upgraded', username: 'up', password: 'pw', uris: ['https://up.example'], match: 3 });
   const p = await popupTab();
   const login = async () => {
-    await button(p, 'Vaults (2)').catch(() => button(p, 'Vaults (3)'));
+    await toVaults(p);
     await button(p, 'Add vault');
     await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master five' });
     await logIn(p);
@@ -2885,7 +2892,7 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   // the first sync after that fails: the old list is gone, not kept beside the new key
   const q = await popupTab(), stored = async () => (await storage(p, 'local')).accounts.at(-1), { id } = await stored();
   server.fail = (path) => path === '/api/sync' && { status: 500, body: { message: 'server is down' } };
-  await button(p, 'Vaults (3)');
+  await toVaults(p);
   await button(p, 'Add vault');
   await form(p, { Server: VAULT, Email: user.email, 'Master password': 'master five' });
   await logIn(p);
@@ -2928,7 +2935,7 @@ test('an account on V2 encryption: log in, fill the list, save, edit, reopen, an
   await reload(p);
   await until('the list from the session', () => has(p, '#search'));
   await find('Upgraded');
-  await button(p, 'Vaults (3)');
+  await toVaults(p);
   await button(p, 'Remove', 2);
   await button(p, 'Sure?');
   await until('two vaults', async () => (await storage(p, 'local')).accounts.length === 2);
@@ -3239,7 +3246,10 @@ test('Never lock survives a browser restart; without it the vaults are locked', 
 
 test('removing a vault keeps you on the vault list and leaves nothing behind', async () => {
   const p = await popupTab();
-  await p.eval(() => document.querySelector('button.me').click()); // your vaults, from the account button
+  await p.eval(() => document.querySelector('button.me').click()); // Account actions, from the account button
+  await shows(p, 'Account actions');
+  await shows(p, 'Available accounts');
+  await button(p, 'Manage vaults');
   const { accounts } = await storage(p, 'local');
   const casa = accounts.findIndex((a) => a.label === 'Casa');
   await button(p, 'Remove', casa);
@@ -3271,7 +3281,7 @@ test('a vault from version 0.2 is carried over', async () => {
 
 test('sign-in: the email first, then the master password; Not you? goes back; the server menu sets the address', async () => {
   const p = await popupTab();
-  await button(p, 'Vaults');
+  await toVaults(p);
   await button(p, 'Add vault');
   await shows(p, 'Accessing:');
   await p.eval(() => document.querySelector('button.region').click());
@@ -3572,7 +3582,7 @@ test('sign-in options: the login screen offers a passkey and single sign-on; sin
   await w.close().catch(() => {});
   // the two buttons on the first step of the login screen
   p = await popupTab();
-  await p.eval(() => [...document.querySelectorAll('button')].find((x) => /Vaults/.test(x.textContent))?.click());
+  await toVaults(p);
   await until('the vaults', () => p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Add vault')));
   await button(p, 'Add vault');
   await shows(p, 'Log in with passkey');
@@ -3650,7 +3660,7 @@ test('sign-in options: single sign-on with a 2-step code, Key Connector, and a t
 
 test('sign-in: the server is kept as you type it and Enter goes on to the email, even if the popup closes', async () => {
   let p = await popupTab();
-  await p.eval(() => [...document.querySelectorAll('button')].find((x) => /Vaults/.test(x.textContent))?.click());
+  await toVaults(p);
   await until('the vaults', () => p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Add vault')));
   await button(p, 'Add vault');
   await until('the server box', () => p.eval(() => !!document.querySelector('input[inputmode=url]')));
@@ -3659,7 +3669,7 @@ test('sign-in: the server is kept as you type it and Enter goes on to the email,
   assert.equal(await p.eval(() => document.activeElement?.autocomplete), 'username', 'Enter went on to the email');
   await p.close();
   p = await popupTab();
-  await p.eval(() => [...document.querySelectorAll('button')].find((x) => /Vaults/.test(x.textContent))?.click());
+  await toVaults(p);
   await until('the vaults', () => p.eval(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Add vault')));
   await button(p, 'Add vault');
   await until('the server, back', () => p.eval(() => document.querySelector('input[inputmode=url]')?.value === 'https://vault.kept.example'));
@@ -3914,6 +3924,9 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await p.eval(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); });
     await sleep(400);
     await p.shot(`${D}/popup-${theme}.png`);
+    await p.eval(() => document.querySelector('button.me').click()); await shows(p, 'Account actions'); await sleep(200);
+    await p.shot(`${D}/popup-account-${theme}.png`);
+    await p.eval(() => document.querySelector('.acthead .back').click());
     await button(p, 'lock'); await shows(p, 'Your vault'); await sleep(300);
     await p.shot(`${D}/popup-locked-${theme}.png`);
     if (theme === 'dark') {
@@ -3963,7 +3976,7 @@ if (process.env.SHOTS) test('screenshots', async () => {
   for (const theme of ['dark', 'light']) {
     const l = await popupTab();
     await l.eval((t) => { localStorage.theme = t; document.documentElement.dataset.theme = t; }, theme);
-    await button(l, 'Vaults (2)').catch(() => button(l, 'Vaults'));
+    await toVaults(l);
     await button(l, 'Add vault');
     await l.eval(() => { const e = [...document.querySelectorAll('input')].find((i) => i.autocomplete === 'username'); e.value = 'alex@example.com'; e.dispatchEvent(new Event('input')); });
     await sleep(300);
