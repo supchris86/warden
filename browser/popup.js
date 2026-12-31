@@ -1,4 +1,5 @@
 import * as bw from './bw.js';
+import { ART } from './art.js';
 import { fillTab } from './autofill.js';
 import { withLock, withStateLock, mutateAccounts } from './coord.js';
 
@@ -1452,14 +1453,6 @@ function vaultView() {
 }
 
 // --- empty-state pictures: Warden's own little illustrations for screens with nothing on them yet ------------------------------
-const ART = {
-  send: '<rect x="30" y="18" width="52" height="66" rx="8" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M70 18v14h12" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round"/><rect x="44" y="46" width="22" height="16" rx="3" fill="var(--primary)"/><path d="M49 46v-5a6 6 0 0 1 12 0v5" fill="none" stroke="var(--primary)" stroke-width="2.5"/><path d="M64 70 112 44 100 98 86 84 76 96 78 80z" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5" stroke-linejoin="round"/><path d="M78 80 112 44" stroke="var(--fg)" stroke-width="2.5"/>',
-  history: '<circle cx="60" cy="58" r="34" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M60 38v20l14 9" fill="none" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><path d="M26 58H18m8 0-6-7m6 7 6-7" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round" fill="none"/><rect x="78" y="76" width="36" height="20" rx="6" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M86 86h2m6 0h2m6 0h2" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/>',
-  search: '<rect x="18" y="22" width="70" height="60" rx="10" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M30 40h34M30 52h24M30 64h28" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><circle cx="84" cy="74" r="16" fill="var(--card)" stroke="var(--fg)" stroke-width="3"/><path d="m96 86 12 12" stroke="var(--fg)" stroke-width="4" stroke-linecap="round"/>',
-  locked: '<rect x="30" y="44" width="60" height="50" rx="12" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><path d="M42 44V34a18 18 0 0 1 36 0v10" fill="none" stroke="var(--fg)" stroke-width="3"/><rect x="18" y="58" width="84" height="20" rx="10" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M30 68h.01M40 68h.01M50 68h.01" stroke="var(--primary)" stroke-width="6" stroke-linecap="round"/><path d="M62 72h10M78 72h10" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round"/>',
-  vault: '<rect x="20" y="24" width="80" height="62" rx="12" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><circle cx="60" cy="55" r="14" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M60 41v-5M60 74v-5M46 55h-5M79 55h-5" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round"/><circle cx="60" cy="55" r="4" fill="var(--primary)"/><path d="M30 86v6M90 86v6" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/><path d="m98 20 4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="var(--primary)"/>',
-  cards: '<rect x="18" y="34" width="68" height="44" rx="8" fill="var(--tint)" stroke="var(--primary)" stroke-width="2.5"/><rect x="34" y="46" width="68" height="44" rx="8" fill="var(--card)" stroke="var(--fg)" stroke-width="2.5"/><path d="M34 58h68" stroke="var(--fg)" stroke-width="5"/><path d="M44 76h14" stroke="var(--primary)" stroke-width="3" stroke-linecap="round"/>',
-};
 /** A picture, a heading, a line and optionally a button: what a screen says while it has nothing to show. */
 function emptyState(name, heading, text, action) {
   const pic = h('div', { className: 'art', 'aria-hidden': 'true' });

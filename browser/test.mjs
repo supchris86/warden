@@ -923,7 +923,7 @@ console.log('background cache, write, RP, and save-scope checks ok');
 // Source-loaded popup harness. It evaluates the production popup code in a
 // small VM DOM/storage environment, so these checks exercise the actual event
 // handlers and start path instead of test-only helper exports.
-const popupSource = await readFile('./popup.js', 'utf8');
+const popupSource = (await readFile('./art.js', 'utf8')).replace(/^export /gm, '') + await readFile('./popup.js', 'utf8');
 const popupProgram = popupSource
   .replace(/^import[^\n]*\n/gm, '')
   .replace(/\nstart\(\)\.catch\([\s\S]*\);\s*$/, '\n')

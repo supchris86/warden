@@ -73,6 +73,11 @@ section.list { display: flex; flex-direction: column; min-width: 0; border-right
 .badge.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .badge.cyan { background: var(--tint); color: var(--on-tint); }
 .empty { padding: 40px 20px; text-align: center; color: var(--muted); }
+.items .empty { display: grid; justify-items: center; gap: 8px; padding: 64px 24px 32px; }
+.empty .art svg { width: 140px; height: 128px; }
+.empty b { color: var(--fg); font-size: 17px; font-weight: 600; }
+.empty p { margin: 0 0 10px; max-width: 380px; font-size: 14px; line-height: 1.5; }
+.empty button.primary { display: inline-flex; align-items: center; gap: 8px; }
 
 /* Icons: a website's icon, or a letter or type symbol on a tinted circle */
 .ic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; overflow: hidden;
@@ -217,3 +222,5 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4
 }
 @media (max-width: 900px) { .shell { grid-template-columns: 72px minmax(280px, 1fr) 1.3fr; } .rail .lbl, .rail .sect, .rail .n, .brand span, .brand .shrink { display: none; } }
 .genchecks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 4px; }
+.empty.pick { display: grid; justify-items: center; gap: 4px; }
+.items .empty.nofolders { padding: 40px 24px 28px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }

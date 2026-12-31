@@ -5,6 +5,7 @@ import * as bw from './bw.js';
 import * as V from './vault.js';
 import * as T from './tools.js';
 import * as U from './unlock.js';
+import { artSvg } from './art.js';
 import { h, icon, iconButton, toast, dialog, confirmDialog, promptDialog, busy, copy, qr, colored, fmtDate, download } from './ui.js';
 
 const local = chrome.storage.local, session = chrome.storage.session;
@@ -260,6 +261,29 @@ export function itemIcon(i, big = false) {
 
 // --- the list -------------------------------------------------------------------------------------------------------------
 
+// What a page says while it has nothing to show: a picture, what it's for, and the button that fills it.
+function emptyPage(q) {
+  const r = S.route, add = (label = 'Add') => h('button', { className: 'primary', onclick: newItemMenu }, icon('plus'), label);
+  const vaultName = unlockedAccounts().length === 1 ? 'your vault' : 'your vaults';
+  const [pic, heading, text, act] = q ? ['search', 'No matching items', `Nothing in ${vaultName} matches “${q}”. Try fewer words, or search for a site or username.`]
+    : r.view === 'type' ? ({
+      1: ['vault', 'No logins yet', 'Save the sites you sign in to, and Warden fills them for you.', add('Add a login')],
+      2: ['note', 'No secure notes yet', 'Keep Wi-Fi passwords, recovery codes and anything else private here, encrypted.', add('Add a note')],
+      3: ['cards', 'No cards yet', 'Add a payment card and Warden fills checkout forms for you.', add('Add a card')],
+      4: ['identity', 'No identities yet', 'Save your name, address and contact details to fill long forms in one go.', add('Add an identity')],
+      5: ['key', 'No SSH keys yet', 'Make or store SSH keys alongside your passwords.', add('Add an SSH key')] }[r.type] || ['vault', 'Nothing here yet', '', add()])
+    : ({
+      favorites: ['star', 'No favorites yet', 'Mark the items you use most with the star, and they gather here.'],
+      codes: ['codes', 'No verification codes yet', 'Add an authenticator key to a login, and its two-step codes show here.'],
+      trash: ['trash', 'No items in the trash', 'Items you delete wait here for 30 days, so you can bring them back, then they\'re deleted for good.'],
+      archive: ['archive', 'Nothing archived', 'Archive items you want to keep but no longer see in your vault or in autofill.'],
+      folder: ['folder', 'This folder is empty', 'Move items here from their edit page, or add a new one.', add()],
+      nofolder: ['folder', 'Every item has a folder', 'Items without a folder show here.'],
+      collection: ['folder', 'This collection is empty', 'Items your organization shares in this collection show here.'],
+    }[r.view] || ['vault', `No items in ${vaultName}`, 'Add logins, cards, identities and other items to get started.', add()]);
+  return h('div', { className: 'empty' }, artSvg(pic), h('b', {}, heading), text ? h('p', {}, text) : '', act || '');
+}
+
 function routeTitle() {
   const r = S.route;
   return { home: 'Vault', all: 'All items', favorites: 'Favorites', codes: 'Verification codes', nofolder: 'No folder', archive: 'Archive', trash: 'Trash',
@@ -327,11 +351,14 @@ function listPane() {
     if (status) list.prepend(h('div', { className: 'notice warn' }, status.message));
     const probs = unlockedAccounts().flatMap((a) => S.status[a.id]?.problems || []);
     if (probs.length) list.prepend(h('div', { className: 'notice warn' }, probs.join(' ')));
-    if (!list.children.length) list.append(h('div', { className: 'empty' }, S.loading ? 'Loading your vault…' : 'Nothing here yet. Make your first item with New.'));
+    if (!list.children.length) list.append(S.loading ? h('div', { className: 'empty' }, 'Loading your vault…') : emptyPage());
   } else {
     if (S.route.view === 'trash' && items.length) list.append(h('p', { className: 'muted', style: 'margin:4px 8px 8px;font-size:13px' }, 'Items in the trash are deleted for good after 30 days.'));
+    // no folders at all: say what they're for, with the button that makes one, above the items that have none
+    if (S.route.view === 'nofolder' && !q && !allOf('folders').length) list.append(h('div', { className: 'empty nofolders' }, artSvg('folder'), h('b', {}, 'You have no folders'),
+      h('p', {}, 'Use folders to sort your items. They\'re only for you: no one you share with sees them.'), h('button', { className: 'primary', onclick: newFolder }, icon('plus'), 'Add folder')));
     list.append(...items.slice(0, 500).map(itemRow));
-    if (!items.length) list.append(h('div', { className: 'empty' }, q ? `Nothing matches “${S.query.trim()}”` : S.loading ? 'Loading…' : 'Nothing here.'));
+    if (!items.length && !list.querySelector('.nofolders')) list.append(S.loading && !q ? h('div', { className: 'empty' }, 'Loading…') : emptyPage(q));
     if (items.length > 500) list.append(h('p', { className: 'muted', style: 'text-align:center' }, `First 500 of ${items.length}; search to narrow it down.`));
   }
   return h('section', { className: 'list' }, head, list);
@@ -371,7 +398,7 @@ export async function gate(i) {
 function detailPane() {
   if (S.editing) return editor(S.editing);
   const i = S.sel && findItem(S.sel);
-  if (!i) return h('div', { className: 'empty', style: 'margin-top:20vh' }, icon('shield'), h('p', {}, 'Pick an item to see it here.'));
+  if (!i) return h('div', { className: 'empty pick', style: 'margin-top:14vh' }, artSvg('vault'), h('p', {}, 'Pick an item to see it here.'));
   return itemView(i);
 }
 function secretRow(label, value, { k, mono = true, hidden = true, i, extra = [] } = {}) {

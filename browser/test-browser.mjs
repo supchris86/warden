@@ -3947,6 +3947,11 @@ if (process.env.SHOTS) test('screenshots', async () => {
     await shows(v, 'Verification code');
     await sleep(600);
     await v.shot(`${D}/vault-${theme}.png`);
+    await navTo(v, 'SSH keys').catch(() => navTo(v, 'Trash')); await sleep(500);
+    await v.shot(`${D}/vault-empty-${theme}.png`);
+    await navTo(v, 'Trash'); await sleep(500); await v.shot(`${D}/vault-trash-${theme}.png`);
+    await navTo(v, 'No folder'); await sleep(500); await v.shot(`${D}/vault-folders-${theme}.png`);
+    await navTo(v, 'Vault').catch(() => {}); await sleep(300);
     if (theme === 'dark') {
       await navTo(v, 'Secure notes'); await openNamed(v, 'Home Wi-Fi'); await sleep(400); await v.shot(`${D}/wifi.png`);
       await navTo(v, 'Watchtower'); await shows(v, 'logins checked'); await sleep(400); await v.shot(`${D}/watchtower.png`);
