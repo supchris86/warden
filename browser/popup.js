@@ -880,7 +880,7 @@ function unlockView(opts = {}) {
     h('div', { className: 'altlogin' }, h('div', { className: 'or' }, 'or'),
       h('button', { type: 'button', className: 'wide alt', onclick: () => unlockView({ manual: true }) }, icon('key'), 'Use master password'),
       bios.length && canBio ? helloBtn : '', logout),
-    h('button', { className: 'link', onclick: accountsView }, 'Vaults'), foot);
+    foot);
     pin.focus();
   }
 
@@ -915,7 +915,7 @@ function unlockView(opts = {}) {
   const ways = h('span', { className: 'ways' }, ...(ssoBtns || []));
   render(head, intro, form,
     h('div', { className: 'altlogin' }, ssoBtns?.length ? or : '', ways, logout),
-    h('button', { className: 'link', onclick: accountsView }, 'Vaults'), foot);
+    foot);
   pw.focus();
   if (!globalThis.chrome?.storage?.local) return;
   local.get([...todo.flatMap((a) => [`${a.id}:pin`, `${a.id}:bio`]), 'lastUnlock']).then((got) => {
