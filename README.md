@@ -35,6 +35,12 @@ Warden is a password manager for people who run their own Vaultwarden. It's writ
   <tr><td align="center"><img src="docs/screenshots/5-settings.png" width="240" alt="Settings"><br><sub>Settings</sub></td><td align="center"><img src="docs/screenshots/8-locked.png" width="240" alt="Locked"><br><sub>Locked</sub></td><td align="center"><img src="docs/screenshots/7-signin.png" width="240" alt="Sign in"><br><sub>Sign in</sub></td></tr>
 </table>
 
+**Generator**
+
+<table align="center">
+  <tr><td align="center"><img src="docs/screenshots/6-generator.png" width="180" alt="Password generator"><br><sub>Password</sub></td><td align="center"><img src="docs/screenshots/6b-generator-passphrase.png" width="180" alt="Passphrase generator"><br><sub>Passphrase</sub></td><td align="center"><img src="docs/screenshots/6c-generator-pin.png" width="180" alt="PIN generator"><br><sub>PIN</sub></td><td align="center"><img src="docs/screenshots/6d-generator-username.png" width="180" alt="Username generator"><br><sub>Username</sub></td></tr>
+</table>
+
 <sub>Taken automatically by the build (demo vault, no real data).</sub>
 
 **Warden for Brave**
