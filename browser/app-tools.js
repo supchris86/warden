@@ -314,9 +314,9 @@ async function settings() {
           if (p !== p2) return toast('The PINs don\'t match');
           try { await U.setPin(a, S.keys[a.id], p); toast('PIN set'); go({ view: 'settings' }); } catch (e) { toast(e.message); }
         } }, 'Set PIN')),
-      row('Windows Hello', hasBio ? 'On: unlock with your fingerprint, face or Windows PIN.' : 'Unlock with your computer\'s own sign-in (Windows Hello, Touch ID).',
+      row('Unlock with Biometrics', hasBio ? 'On: unlock with your fingerprint, face or Windows PIN.' : 'Unlock with your computer\'s own sign-in (Windows Hello, Touch ID).',
         hasBio ? h('button', { onclick: async () => { await U.removeBio(a); toast('Turned off'); go({ view: 'settings' }); } }, 'Turn off') : h('button', { className: 'tonal', onclick: async () => {
-          try { await U.setBio(a, S.keys[a.id]); await local.set({ lastUnlock: 'bio' }); toast('Windows Hello is on'); go({ view: 'settings' }); } catch (e) { toast(e.name === 'NotAllowedError' ? 'Cancelled' : e.message); }
+          try { await U.setBio(a, S.keys[a.id]); await local.set({ lastUnlock: 'bio' }); toast('Unlock with Biometrics is on'); go({ view: 'settings' }); } catch (e) { toast(e.name === 'NotAllowedError' ? 'Cancelled' : e.message); }
         } }, 'Turn on'))));
     perAccount.push(card(`Protection${label}`,
       row('Travel mode', travel ? `On: only ${travel.length} folder${travel.length === 1 ? '' : 's'} on this computer.` : 'Before a trip, keep only the folders you choose on this computer. Turning it off needs the master password.',

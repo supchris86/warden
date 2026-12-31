@@ -119,7 +119,7 @@ async function lockView() {
       await opened(n);
     }, err);
   } });
-  const bioBtn = bios.length && U.bioSupported() && h('button', { type: 'button', className: 'tonal', onclick: () => bioUnlock() }, icon('fp'), 'Unlock with Windows Hello');
+  const bioBtn = bios.length && U.bioSupported() && h('button', { type: 'button', className: 'tonal', onclick: () => bioUnlock() }, icon('fp'), 'Unlock with Biometrics');
   async function bioUnlock() {
     await busy(bioBtn, async () => {
       let n = 0;

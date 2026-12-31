@@ -856,12 +856,12 @@ function unlockView(opts = {}) {
       let n = 0;
       const u = await U();
       try { for (const a of bios) { await setKey(a, await u.unlockWithBio(a)); n++; } }
-      catch (e) { if (e?.name === 'NotAllowedError' || /timed out or was not allowed/.test(e?.message)) throw new Error('Windows Hello was cancelled or timed out. Press Unlock with Windows Hello to try again, or use your master password.'); throw e; }
+      catch (e) { if (e?.name === 'NotAllowedError' || /timed out or was not allowed/.test(e?.message)) throw new Error('Biometrics was cancelled or timed out. Press Unlock with Biometrics to try again, or use your master password.'); throw e; }
       if (!n) throw new Error('Windows Hello isn\'t set up for these vaults');
       await opened('bio');
     }).catch(() => {});
   };
-  const helloBtn = h('button', { type: 'button', className: 'wide alt', onclick: hello }, icon('shield'), 'Unlock with Windows Hello');
+  const helloBtn = h('button', { type: 'button', className: 'wide alt', onclick: hello }, icon('shield'), 'Unlock with Biometrics');
 
   function pinForm() {
     const pin = h('input', { type: 'password', inputMode: 'numeric', required: true, pattern: '\\d{4,12}', autocomplete: 'off' });
@@ -1799,10 +1799,10 @@ async function securityView() {
   const pins = await Promise.all(open.map((x) => U.hasPin(x))), bios = await Promise.all(open.map((x) => U.hasBio(x)));
   const hasPin = pins.some(Boolean), hasBio = bios.some(Boolean);
 
-  const bioRow = toggle('Unlock with Windows Hello', 'Your fingerprint, face or Windows PIN. Turned on in the full vault, where Windows can ask you.', hasBio, async (on, input) => {
+  const bioRow = toggle('Unlock with Biometrics', 'Windows Hello or Touch ID: your fingerprint, face or device PIN. Turned on in the full vault, where Windows can ask you.', hasBio, async (on, input) => {
     if (on) { input.checked = false; chrome.runtime.sendMessage({ wardenOpen: 'view=settings' }).catch(() => {}); if (!mode) window.close(); return; }
     for (const x of open) await U.removeBio(x);
-    status('Windows Hello unlock is off');
+    status('Unlock with Biometrics is off');
     paintBio(false);
   });
   const askBio = toggle('Unlock the way you did last time', 'Off: the lock screen waits for you. On: it opens Windows Hello (in a small window) or your PIN by itself', sx.autoUnlock === true, (on) => saveSettings({ autoUnlock: on }), { indent: true });
