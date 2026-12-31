@@ -80,7 +80,12 @@ class ScreensTest {
     @Test fun codes() = shot("3-codes") { VaultScreens(warden, unlocked, Page.Browse("codes")) }
     @Test fun item() = shot("4-item") { VaultScreens(warden, unlocked, Page.Item("a1")) }
     @Test fun settings() = shot("5-settings") { VaultScreens(warden, unlocked, Page.Settings) }
-    @Test fun generator() = shot("6-generator") { GeneratorScreen(warden, onBack = {}) }
+    private fun genMode(m: Int) = ApplicationProvider.getApplicationContext<WardenApp>()
+        .getSharedPreferences("generator", android.content.Context.MODE_PRIVATE).edit().putInt("mode", m).commit()
+    @Test fun generator() { genMode(0); shot("6-generator") { GeneratorScreen(warden, onBack = {}) } }
+    @Test fun generatorPassphrase() { genMode(1); shot("6b-generator-passphrase") { GeneratorScreen(warden, onBack = {}) } }
+    @Test fun generatorPin() { genMode(3); shot("6c-generator-pin") { GeneratorScreen(warden, onBack = {}) } }
+    @Test fun generatorUsername() { genMode(2); shot("6d-generator-username") { GeneratorScreen(warden, onBack = {}) } }
     @Test fun signIn() = shot("7-signin") { WardenRoot(warden, Screen.SignIn("https://vault.example.com", "alex@example.com")) }
     @Test fun locked() = shot("8-locked") { WardenRoot(warden, Screen.Locked("alex@example.com", "https://vault.example.com")) }
     @Test fun health() = shot("9-health") { VaultScreens(warden, unlocked, Page.Health) }
