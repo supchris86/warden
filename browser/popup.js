@@ -1140,6 +1140,19 @@ const menuItem = (label, word, onclick) => h('button', { type: 'button', classNa
 const toggleMenu = (m) => (e) => { e.stopPropagation(); const was = !m.hidden; closeMenus(); if (!was) { m.hidden = false; openMenu = m; } };
 if (globalThis.document?.addEventListener) document.addEventListener('click', closeMenus);
 
+/** The title row of the tabbed screens, the same on each: the screen's name, then its main button (Add, or Create on Send),
+ * the full vault, Lock and your account. */
+function headBar(name, primary) {
+  const multi = accounts.length > 1, me = acct(unlocked()[0]?.id) || accounts[0];
+  return h('div', { className: 'titlebar' }, h('h1', {}, name),
+    h('div', { className: 'tools' },
+      primary || h('button', { type: 'button', className: 'primary add', title: 'Add a login', onclick: () => editView(null) }, icon('plus'), 'Add'),
+      iconBtn('popout', 'Open the full vault in a tab: every item type, tools and settings', 'vault', openVault),
+      iconBtn('lock', 'Lock all vaults', 'lock', lockAll),
+      h('button', { type: 'button', className: 'me', 'data-initials': initials(me), title: multi ? `Your vaults (${accounts.length})` : 'Your vault', 'aria-label': multi ? `Your vaults (${accounts.length})` : 'Your vault', onclick: accountsView },
+        h('span', { className: 'sr' }, multi ? `Vaults (${accounts.length})` : 'Vaults'))));
+}
+
 /** The bottom tabs, on the Vault, Generator and Settings screens. */
 function tabs(on) {
   const t = (name, label, go) => h('button', { type: 'button', className: `tab${on === label ? ' on' : ''}`, 'aria-current': on === label ? 'page' : null, onclick: go }, icon(name), h('span', {}, label));
@@ -1341,13 +1354,7 @@ function vaultView() {
   const me = acct(unlocked()[0]?.id) || accounts[0];
   renderTabbed(
     h('header', { className: 'head' },
-      h('div', { className: 'titlebar' }, h('h1', {}, 'Vault'),
-        h('div', { className: 'tools' },
-          h('button', { type: 'button', className: 'primary add', title: 'Add a login', onclick: () => editView(null) }, icon('plus'), 'Add'),
-          iconBtn('popout', 'Open the full vault in a tab: every item type, tools and settings', 'vault', openVault),
-          iconBtn('lock', 'Lock all vaults', 'lock', lockAll),
-          h('button', { type: 'button', className: 'me', 'data-initials': initials(me), title: multi ? `Your vaults (${accounts.length})` : 'Your vault', 'aria-label': multi ? `Your vaults (${accounts.length})` : 'Your vault', onclick: accountsView },
-            h('span', { className: 'sr' }, multi ? `Vaults (${accounts.length})` : 'Vaults')))),
+      headBar('Vault'),
       h('div', { className: 'searchrow' }, q, syncBtn),
       h('div', { className: 'filterrow' }, chip, clearChip),
       stillLocked > 0 && h('div', { className: 'lockednote' }, icon('lock'), h('span', {}, `${stillLocked === 1 ? 'A vault is' : `${stillLocked} vaults are`} locked`), h('button', { className: 'link', onclick: unlockView }, `${stillLocked} locked`))),
@@ -1469,7 +1476,7 @@ async function generatorView() {
     status(g.mode === 'user' ? 'Username copied' : 'Copied');
   });
   paintSeg(); paintOpts(); await make();
-  renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Generator'))),
+  renderTabbed(h('header', { className: 'head' }, headBar('Generator')),
     h('main', { className: 'scroll' },
       seg,
       h('div', { className: 'panel genpanel' }, h('div', { className: 'genrow' }, out,
@@ -1574,8 +1581,7 @@ async function sendView() {
   const topMenu = createMenu('right'), emptyMenu = createMenu('center');
   const create = (pop) => toggleMenu(pop);
   const list = h('div', { className: 'list' }, h('p', { className: 'context' }, 'Opening…'));
-  renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Send'),
-    h('div', { className: 'tools' }, h('button', { type: 'button', className: 'primary add', 'aria-haspopup': 'menu', onclick: create(topMenu) }, icon('plus'), 'Create')))),
+  renderTabbed(h('header', { className: 'head' }, headBar('Send', h('button', { type: 'button', className: 'primary add', 'aria-haspopup': 'menu', onclick: create(topMenu) }, icon('plus'), 'Create'))),
     topMenu, // outside the frosted header, which would show through it
     h('main', { className: 'scroll' }, list, h('p', { id: 'status', className: 'err' })), tabs('Send'));
   const V = await import('./vault.js');
@@ -1601,7 +1607,7 @@ function settingsView() {
   const item = (name, label, sub, right, onclick) => h(onclick ? 'button' : 'div', { type: onclick ? 'button' : null, className: 'setting', onclick }, h('span', { className: 'sicon' }, icon(name)),
     h('span', { className: 'stext' }, h('b', {}, label), sub && h('small', {}, sub)), right || (onclick ? h('span', { className: 'chev' }, '›') : ''));
   const theme = themeButton();
-  renderTabbed(h('header', { className: 'head' }, h('div', { className: 'titlebar' }, h('h1', {}, 'Settings'))),
+  renderTabbed(h('header', { className: 'head' }, headBar('Settings')),
     h('main', { className: 'scroll' },
       h('div', { className: 'sgroup' },
         item('users', multi ? `Vaults (${accounts.length})` : 'Vaults', 'Add, rename, reorder or remove', null, accountsView),
