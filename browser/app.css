@@ -224,3 +224,25 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4
 .genchecks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 4px; }
 .empty.pick { display: grid; justify-items: center; gap: 4px; }
 .items .empty.nofolders { padding: 40px 24px 28px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+
+/* Get started with Warden: the checklist for new users at the top of the vault page */
+.onboard { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); overflow: hidden; }
+.ob-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--card-hi); cursor: pointer; }
+.ob-mark { width: 34px; height: 34px; padding: 4px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); flex: none; }
+.ob-titles { display: grid; min-width: 0; flex: 1; }
+.ob-titles b { font-size: 14.5px; }
+.ob-titles small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.ob-count { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--tint); color: var(--on-tint); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ob-caret .i { transition: transform .15s; transform: rotate(180deg); }
+.ob-caret.open .i { transform: none; }
+.ob-step { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.ob-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ob-text b { font-size: 13.5px; font-weight: 600; }
+.ob-text small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.ob-text .ob-how { color: var(--fg); }
+.ob-step.done .ob-text b { color: var(--muted); font-weight: 500; }
+.ob-step button { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; font-size: 12.5px; white-space: nowrap; }
+.ob-done { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ok, #5bd68a) 50%, transparent); color: var(--ok, #5bd68a); font-size: 12px; font-weight: 600; }
+.ob-done .i { width: 14px; height: 14px; }
+.ob-dismiss { display: block; width: 100%; padding: 12px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--fg); font-size: 12.5px; font-weight: 600; }
+.ob-dismiss:hover { background: var(--card-hi); }

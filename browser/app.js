@@ -284,6 +284,75 @@ function emptyPage(q) {
   return h('div', { className: 'empty' }, artSvg(pic), h('b', {}, heading), text ? h('p', {}, text) : '', act || '');
 }
 
+// --- Get started: a checklist for new Warden users, on the vault page until it's done or dismissed --------------------------
+// Each step checks itself: the vault is there, it has items (imported or made), Warden is pinned to the toolbar, Warden is
+// Brave's password manager, and a PIN or Windows Hello is set up.
+const OB = { state: null, open: true, asking: false };
+async function onboardingCheck() {
+  if (OB.asking) return;
+  OB.asking = true;
+  try {
+    const { onboardDismissed, ...rest } = await local.get(['onboardDismissed', ...S.accounts.flatMap((a) => [`${a.id}:pin`, `${a.id}:bio`])]);
+    const pinned = await chrome.action.getUserSettings?.().then((u) => !!u.isOnToolbar).catch(() => null);
+    const pm = await chrome.privacy?.services?.passwordSavingEnabled?.get({}).catch(() => null);
+    const next = {
+      dismissed: !!onboardDismissed,
+      pinned, manager: pm ? pm.levelOfControl === 'controlled_by_this_extension' && pm.value === false : null,
+      managerOther: pm?.levelOfControl === 'controlled_by_other_extensions', managerBlocked: pm?.levelOfControl === 'not_controllable',
+      quick: Object.values(rest).some(Boolean),
+    };
+    const changed = JSON.stringify(next) !== JSON.stringify(OB.state);
+    OB.state = next;
+    if (changed && S.route.view === 'home') render();
+  } finally { OB.asking = false; }
+}
+function onboarding() {
+  if (!OB.state) { onboardingCheck(); return null; }
+  const o = OB.state;
+  if (o.dismissed || S.loading) return null;
+  const pin = (e) => {
+    e.target.closest('.ob-step').querySelector('.ob-how').hidden = !e.target.closest('.ob-step').querySelector('.ob-how').hidden;
+    setTimeout(onboardingCheck, 4000);
+  };
+  const steps = [
+    { done: true, title: 'Add your vault', text: 'Warden is signed in to your Vaultwarden or Bitwarden account.' },
+    { done: allItems().length > 0, title: 'Import your passwords', text: 'Bring in logins from another password manager or a browser export, or add them yourself.',
+      act: h('button', { className: 'primary', onclick: () => go({ view: 'import' }) }, icon('import'), 'Import passwords') },
+    o.pinned !== null && { done: o.pinned, title: 'Pin Warden to the toolbar', text: 'One click away to fill, generate and unlock.',
+      act: h('button', { onclick: pin }, icon('plus'), 'Show me how'),
+      how: 'Click the puzzle-piece Extensions button at the top right of Brave, then the pin next to Warden.' },
+    o.manager !== null && !o.managerBlocked && { done: o.manager, title: 'Make Warden your password manager', text: o.managerOther
+      ? 'Another extension is in charge of saving passwords. Turn it off in Brave\'s password settings, and Warden takes over.'
+      : 'Brave stops offering to save passwords, passkeys, addresses and cards, so only Warden asks.',
+      act: h('button', { onclick: async () => {
+        try {
+          for (const k of ['passwordSavingEnabled', 'autofillAddressEnabled', 'autofillCreditCardEnabled']) await chrome.privacy.services[k]?.set({ value: false });
+          await saveSetting('defaultManager', true); await saveSetting('defaultAsked', true);
+          toast('Warden is the password manager');
+        } catch (e) { toast(e.message); }
+        onboardingCheck();
+      } }, icon('shield'), 'Turn on') },
+    { done: o.quick, title: 'Unlock in a tap', text: 'Set up Windows Hello or a PIN, so you don\'t type your master password every time.',
+      act: h('button', { onclick: () => go({ view: 'settings' }) }, icon('lock'), 'Set up') },
+  ].filter(Boolean);
+  const done = steps.filter((x) => x.done).length;
+  if (done === steps.length) return null;
+  const dismiss = async () => { await local.set({ onboardDismissed: true }); OB.state = { ...o, dismissed: true }; render(); };
+  return h('section', { className: 'onboard' },
+    h('div', { className: 'ob-head', onclick: () => { OB.open = !OB.open; render(); } },
+      h('img', { className: 'ob-mark', src: 'icons/48.png', alt: '' }),
+      h('div', { className: 'ob-titles' }, h('b', {}, 'Get started with Warden'), h('small', {}, 'A few steps to get the most from your vault')),
+      h('span', { className: 'ob-count' }, `${done} of ${steps.length} done`),
+      h('span', { className: `ob-caret${OB.open ? ' open' : ''}`, 'aria-hidden': 'true' }, icon('chevron'))),
+    OB.open && [
+      ...steps.map((x) => h('div', { className: `ob-step${x.done ? ' done' : ''}` },
+        h('div', { className: 'ob-text' }, h('b', {}, x.title), !x.done && h('small', {}, x.text), x.how ? h('small', { className: 'ob-how', hidden: true }, x.how) : ''),
+        x.done ? h('span', { className: 'ob-done' }, icon('check'), 'Done') : x.act || '')),
+      h('button', { className: 'ob-dismiss', onclick: dismiss }, 'Dismiss this checklist')]);
+}
+// steps can be finished elsewhere (the popup, Brave's settings, the toolbar): look again when you come back to the tab
+document.addEventListener('visibilitychange', () => { if (!document.hidden && OB.state && !OB.state.dismissed) onboardingCheck(); });
+
 function routeTitle() {
   const r = S.route;
   return { home: 'Vault', all: 'All items', favorites: 'Favorites', codes: 'Verification codes', nofolder: 'No folder', archive: 'Archive', trash: 'Trash',
@@ -348,6 +417,8 @@ function listPane() {
       if (!closed) list.append(...g.map(itemRow));
     }
     const status = unlockedAccounts().map((a) => S.status[a.id]).find((s) => s && !s.online);
+    const start = onboarding();
+    if (start) list.prepend(start);
     if (status) list.prepend(h('div', { className: 'notice warn' }, status.message));
     const probs = unlockedAccounts().flatMap((a) => S.status[a.id]?.problems || []);
     if (probs.length) list.prepend(h('div', { className: 'notice warn' }, probs.join(' ')));

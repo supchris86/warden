@@ -3726,6 +3726,25 @@ test('vault tab: archive, trash, restore, favorites and folders', async () => {
   await p.close();
 });
 
+test('vault tab: the Get started checklist checks itself and can be dismissed', async () => {
+  const p = await appTab();
+  await p.eval(() => chrome.storage.local.remove('onboardDismissed'));
+  await reload2(p);
+  await shows(p, 'Get started with Warden');
+  await shows(p, 'Make Warden your password manager');
+  await button(p, 'Turn on');
+  await until('Warden is the password manager', () => p.eval(async () => { const r = await chrome.privacy.services.passwordSavingEnabled.get({}); return r.levelOfControl === 'controlled_by_this_extension' && r.value === false; }));
+  await until('the step is done', () => p.eval(() => [...document.querySelectorAll('.ob-step.done')].some((x) => x.textContent.includes('password manager'))));
+  await button(p, 'Dismiss this checklist');
+  await until('gone', async () => !(await text(p)).includes('Get started with Warden'));
+  await reload2(p);
+  await sleep(500);
+  assert.ok(!(await text(p)).includes('Get started with Warden'), 'stays dismissed');
+  // put Brave's own setting back for the other tests
+  await p.eval(async () => { for (const k of ['passwordSavingEnabled', 'autofillAddressEnabled', 'autofillCreditCardEnabled']) await chrome.privacy.services[k].clear({}); });
+  await p.close();
+});
+
 test('vault tab: generator, Send, Watchtower, import, export and settings', async () => {
   const p = await appTab();
   // a long list scrolls inside its column; the rail's foot (Settings, Lock) stays on screen
