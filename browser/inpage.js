@@ -200,8 +200,16 @@ if (!globalThis.bwliteFill) {
     const { user, pw, fields } = loginFields(false);
     if (f === user || f === pw) {
       if (refuses(user, pw, fields) || kind(f) === 'new-password') return;
+      // Instant: the logins asked for when the page loaded (see warm) show at once; a fresh answer replaces them.
+      const early = how === 'click' || !menuOnClick ? fresh() : null;
+      if (early?.length) showMenu(f, early.map(loginEntry));
       const logins = await chrome.runtime.sendMessage({ bwliteMenu: true, how }).catch(() => null);
-      if (logins?.length && document.activeElement === f && asked === ask) showMenu(f, logins.map(loginEntry));
+      if (Array.isArray(logins)) known = { at: Date.now(), logins: how === 'click' || !menuOnClick ? logins : known?.logins };
+      if (asked !== ask || document.activeElement !== f) return;
+      const same = early && logins && early.length === logins.length && early.every((l, n) => l.k === logins[n].k);
+      if (same) return;
+      if (early?.length) { closeMenu(); if (!logins?.length) return; }
+      if (logins?.length) showMenu(f, logins.map(loginEntry));
       return;
     }
     const fk = pw ? null : formKind(f); // not beside a password: that's a login or a sign-up form
@@ -213,6 +221,18 @@ if (!globalThis.bwliteFill) {
   // Settings > Autofill > Display suggestions only when a field is clicked: the login menu asks the background itself.
   let menuOnClick = false;
   chrome.storage?.local?.get('settings').then(({ settings }) => { menuOnClick = !!settings?.menuOnClick; }).catch(() => {});
+  // The logins for this page, asked for as soon as a login field shows up (this also wakes the background), so the
+  // menu opens the moment a field is focused instead of waiting for the background. Kept a minute; any change to
+  // Warden's storage (unlock, lock, a new login, settings) drops it.
+  let known = null, warming = false;
+  const fresh = () => (known && Date.now() - known.at < 60e3 ? known.logins : null);
+  const warm = () => {
+    if (warming || fresh() || !document.querySelector?.('input[type=password], input[autocomplete~=username]')) return;
+    warming = true;
+    chrome.runtime.sendMessage({ bwliteMenu: true, how: 'click' }).then((logins) => { if (Array.isArray(logins)) known = { at: Date.now(), logins }; })
+      .catch(() => {}).finally(() => { warming = false; });
+  };
+  chrome.storage?.onChanged?.addListener(() => { known = null; });
   // click too: a field the page focused before this script ran (autofocus) gets no focusin when clicked
   document.addEventListener('focusin', (e) => maybeShow(e.target, 'focus'), true);
   document.addEventListener('click', (e) => e.isTrusted && e.target === document.activeElement && maybeShow(e.target, 'click'), true);
@@ -230,7 +250,11 @@ if (!globalThis.bwliteFill) {
   };
   // and once more when the page is idle: pages that draw their login form after loading
   const autoloadTwice = () => { autoload(); globalThis.requestIdleCallback?.(() => autoload(), { timeout: 2000 }); };
-  if (document.readyState === 'complete') autoloadTwice(); else addEventListener('load', autoloadTwice, { once: true });
+  // As soon as the page's HTML is in (not after every image has loaded), again at load, and when the page is idle.
+  const ready = () => { warm(); autoload(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else if (document.readyState === 'interactive') ready();
+  if (document.readyState === 'complete') { warm(); autoloadTwice(); } else addEventListener('load', () => { warm(); autoloadTwice(); }, { once: true });
+  document.addEventListener('pointerover', (e) => e.target instanceof HTMLInputElement && warm(), { capture: true, passive: true });
   document.addEventListener('focusout', (e) => e.target === menuFor && closeMenu(), true);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && closeMenu(), true);
   addEventListener('scroll', closeMenu, true);

@@ -659,6 +659,17 @@ test('add a second vault with two-step login', async () => {
   await p.close();
 });
 
+test('page menu opens at once: the logins are asked for when the page loads', async () => {
+  const p = await visit(url('site'));
+  await sleep(800); // the page's early ask has come back
+  await p.eval(() => { window.__t = performance.now(); new MutationObserver(() => { if (document.querySelector('bwlite-menu') && !window.__shown) window.__shown = performance.now() - window.__t; }).observe(document.documentElement, { childList: true }); });
+  await p.eval(() => document.getElementById('user').focus());
+  await until('the login menu', () => has(p, 'bwlite-menu'));
+  const ms = await p.eval(() => window.__shown);
+  assert.ok(ms < 50, `menu took ${ms} ms`);
+  await p.close();
+});
+
 test('page menu fills on a real click', async () => {
   const p = await visit(url('site'));
   await menuOf(p, '#user');
