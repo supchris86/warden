@@ -221,6 +221,14 @@ async function start() {
   // the popup closes when you go and read the mail with the code: carry on where that login was
   const waiting = !mode && Date.now() - s.login?.at < CODE_LASTS && s.login;
   if (mode === 'login') return altLoginView(modeKey);
+  // Just unlocked with Windows Hello: the vault arrives with a check that fades, so it follows on from the prompt.
+  if (!mode && Date.now() - (s.arrive || 0) < 10000) {
+    session.remove('arrive').catch(() => {});
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.dataset.arrive = '1';
+      setTimeout(() => delete document.documentElement.dataset.arrive, 1100);
+    }
+  }
   if (mode === 'sendfile') return unlocked().length ? sendFormView(true) : accounts.length ? unlockView() : loginView();
   if (!accounts.length) return loginView(waiting);
   if (!unlocked().length) return waiting ? loginView(waiting) : unlockView();
@@ -856,6 +864,7 @@ function unlockView(opts = {}) {
       // browser window, and this Windows Hello window has the focus, so the browser window comes to the front first
       // (which is also where you were). Once the popup is asked for, this window leaves without taking the focus back.
       render(head, intro, h('p', { className: 'lockdone' }, icon('check'), 'Unlocked'));
+      await session.set({ arrive: Date.now() }); // the popup opens with a short "unlocked" arrival
       const openPopup = async () => {
         if (win) await chrome.windows.update(win.id, { focused: true }).catch(() => {});
         await new Promise((ok) => setTimeout(ok, 120));
@@ -900,6 +909,12 @@ function unlockView(opts = {}) {
     // the middle of this screen: the Windows Hello window hides there, behind Windows' own prompt
     const sc = window.screen || {};
     const center = sc.availWidth ? { x: Math.round((sc.availLeft || 0) + sc.availWidth / 2), y: Math.round((sc.availTop || 0) + sc.availHeight / 2) } : null;
+    // A short hand-off so your eyes follow it: the screen settles onto the lock, which glows, and says Windows Hello is
+    // next, just before Windows' prompt takes over (skipped with reduced motion).
+    if (!mode && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.dataset.handoff = '1';
+      await new Promise((ok) => setTimeout(ok, 380));
+    }
     await chrome.runtime.sendMessage({ wardenHello: 'popup', center }).catch((e) => status(e.message));
     if (!mode) window.close();
   };
@@ -913,6 +928,8 @@ function unlockView(opts = {}) {
   const unhide = async () => {
     if (!document.documentElement.dataset.hellowait) return;
     delete document.documentElement.dataset.hellowait;
+    document.documentElement.dataset.appear = '1'; // the unlock screen fades in as the window grows
+    setTimeout(() => delete document.documentElement.dataset.appear, 600);
     const [me, win] = await Promise.all([chrome.windows.getCurrent().catch(() => null), chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null)]);
     if (!me) return;
     const width = 400, height = 600;
