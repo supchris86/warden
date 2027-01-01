@@ -182,7 +182,8 @@ async function shrinkTo(tab) {
   try { await C.action.openPopup({ windowId: tab.windowId }); return; } catch { /* fall through */ }
   const width = 400, height = 600;
   await C.windows.create({ url: C.runtime.getURL('popup.html'), type: 'popup', width, height, focused: true,
-    ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) });
+    ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) })
+    .catch(() => C.windows.create({ url: C.runtime.getURL('popup.html'), type: 'popup', width, height, focused: true })); // a place off the screen is refused
 }
 
 // The toolbar popup opened over the full vault: that tab closes, and the popup stays (or opens again if closing the
@@ -201,9 +202,28 @@ async function closeVaultTab(id) {
     try { await C.action.openPopup(win ? { windowId: tab.windowId } : {}); return; } catch { /* fall through */ }
     const width = 400, height = 600;
     await C.windows.create({ url: C.runtime.getURL('popup.html'), type: 'popup', width, height, focused: true,
-      ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) }).catch(() => {});
+      ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) })
+      .catch(() => C.windows.create({ url: C.runtime.getURL('popup.html'), type: 'popup', width, height, focused: true })).catch(() => {}); // a place off the screen is refused
     return;
   }
+}
+
+// --- the Windows Hello window ------------------------------------------------------------------------------------------------
+// Windows Hello needs a page with the focus, which the toolbar popup loses as soon as the prompt opens. So the popup and the
+// vault tab both ask here: one popup-sized Warden window at the top right of the browser (where the toolbar popup sits), or
+// the one already open brought to the front. from: 'popup' (it reopens the toolbar popup when done) or 'tab' (the vault tab
+// that asked unlocks by itself and comes back to the front).
+async function helloWindow(from = 'popup') {
+  const url = C.runtime.getURL(`popup.html#unlock=${from === 'tab' ? 'hello-tab' : 'hello'}`);
+  const open = await C.tabs.query({ url: C.runtime.getURL('popup.html') + '*' }).catch(() => []);
+  const there = open.find((t) => /#unlock=hello/.test(t.url || t.pendingUrl || ''));
+  if (there) { await C.windows.update(there.windowId, { focused: true }).catch(() => {}); return; }
+  const win = await C.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  const width = 400, height = 600;
+  const where = win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 };
+  // Chrome refuses a place that's mostly off the screen (a small or odd screen): then wherever it puts windows
+  await C.windows.create({ url, type: 'popup', width, height, focused: true, ...where })
+    .catch(() => C.windows.create({ url, type: 'popup', width, height, focused: true }));
 }
 
 // --- messages ---------------------------------------------------------------------------------------------------------------------
@@ -215,5 +235,6 @@ C.runtime.onMessage.addListener((m, sender) => {
   if (m?.wardenShrink && sender.tab) shrinkTo(sender.tab).catch(() => {});
   if (Number.isInteger(m?.wardenCloseVaultTab) && !sender.tab) closeVaultTab(m.wardenCloseVaultTab).catch(() => {});
   if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');
+  if (m?.wardenHello) helloWindow(m.wardenHello).catch(() => {});
 });
 configureIdle().catch(() => {});

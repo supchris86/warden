@@ -3767,6 +3767,21 @@ test('vault tab: archive, trash, restore, favorites and folders', async () => {
   await p.close();
 });
 
+test('the vault tab asks for Windows Hello in one popup-sized window at the top right, not in the tab', async () => {
+  const p = await appTab();
+  const hellos = async () => (await b.pages()).filter((t) => /popup\.html#unlock=hello-tab/.test(t.url));
+  await p.eval(() => chrome.runtime.sendMessage({ wardenHello: 'tab' }));
+  await until('the window', async () => (await hellos()).length === 1);
+  await p.eval(() => chrome.runtime.sendMessage({ wardenHello: 'tab' })); // again: the same window comes forward
+  await sleep(600);
+  assert.equal((await hellos()).length, 1, 'one window');
+  const [t] = await hellos();
+  const w = await b.attach(t);
+  const kind = await p.eval(async () => { const ws = await chrome.windows.getAll({ populate: true }); const x = ws.find((v) => v.tabs.some((tb) => (tb.url || tb.pendingUrl || '').includes('unlock=hello-tab'))); return [x.type, x.width]; });
+  assert.equal(kind[0], 'popup', 'a popup window, not a tab');
+  await w.close(); await p.close();
+});
+
 test('the Windows Hello window closes itself once the vault is unlocked', async () => {
   const s = await popupTab();
   await button(s, 'lock');

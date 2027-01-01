@@ -845,7 +845,11 @@ function unlockView(opts = {}) {
     if (mode === 'unlock') {
       render(head, intro, h('p', { className: 'lockdone' }, icon('check'), 'Unlocked'));
       const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-      await chrome.action.openPopup?.(win ? { windowId: win.id } : {}).catch(() => {});
+      // asked for by the vault tab: it unlocks by itself, so it just comes back to the front; otherwise the toolbar popup opens
+      if (modeKey === 'hello-tab') {
+        const [tab] = await chrome.tabs.query({ url: chrome.runtime.getURL('app.html') + '*' }).catch(() => []);
+        if (tab) { await chrome.tabs.update(tab.id, { active: true }).catch(() => {}); await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {}); }
+      } else await chrome.action.openPopup?.(win ? { windowId: win.id } : {}).catch(() => {});
       return setTimeout(() => window.close(), 150);
     }
     const problems = await loadVaults();
@@ -872,14 +876,9 @@ function unlockView(opts = {}) {
   // Windows Hello can't run inside the toolbar popup (its prompt takes the focus, which closes the popup), so it runs
   // in a popup-sized Warden window that then shows your vault.
   // It opens where the toolbar popup was: at the top right of the browser window, not wherever the system puts new windows.
+  // the background opens it (or brings the open one forward), so the toolbar popup can close at once
   const helloWindow = async () => {
-    // one Windows Hello window: if it's open already, it comes to the front where it is
-    const there = await chrome.runtime.getContexts?.({ contextTypes: ['TAB'], documentUrls: [chrome.runtime.getURL('popup.html#unlock=hello')] }).catch(() => null);
-    if (there?.length) { await chrome.windows.update(there[0].windowId, { focused: true }).catch(() => {}); if (!mode) window.close(); return; }
-    const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-    const width = 400, height = 600;
-    await chrome.windows.create({ url: chrome.runtime.getURL('popup.html#unlock=hello'), type: 'popup', width, height, focused: true,
-      ...(win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 }) }).catch((e) => status(e.message));
+    await chrome.runtime.sendMessage({ wardenHello: 'popup' }).catch((e) => status(e.message));
     if (!mode) window.close();
   };
   // Windows Hello answers only a focused page: wait until the window has the focus (it may still be opening).
@@ -966,7 +965,7 @@ function unlockView(opts = {}) {
     if ((pins.length || canBio) && !or.isConnected) ways.before(or);
     // Like Warden for Android: straight to the way you unlocked last time (unless you've started typing).
     // You pressed Windows Hello to get here, so the window asks for it straight away: one press, not two.
-    if (mode === 'unlock' && modeKey === 'hello' && canBio) return hello();
+    if (mode === 'unlock' && /^hello/.test(modeKey || '') && canBio) return hello();
     if (!auto || pw.value) return;
     if (got.lastUnlock === 'bio' && canBio && !mode) return helloWindow();
     if (got.lastUnlock === 'pin' && pins.length) pinForm();

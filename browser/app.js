@@ -120,12 +120,11 @@ async function lockView() {
     }, err);
   } });
   const bioBtn = bios.length && U.bioSupported() && h('button', { type: 'button', className: 'tonal', onclick: () => bioUnlock() }, icon('fp'), 'Unlock with Biometrics');
+  // Windows Hello runs in Warden's popup-sized window at the top right, not in this tab; the tab unlocks by itself when
+  // the window is done (the vault key arrives in session storage).
   async function bioUnlock() {
     await busy(bioBtn, async () => {
-      let n = 0;
-      for (const a of bios) { await V.storeKey(a, await U.unlockWithBio(a)); n++; }
-      if (n) await local.set({ lastUnlock: 'bio' });
-      await opened(n);
+      await chrome.runtime.sendMessage({ wardenHello: 'tab' });
     }, err);
   }
   const swap = h('button', { type: 'button', className: 'text', onclick: () => { usePin = !usePin; paint(); } });
@@ -140,8 +139,12 @@ async function lockView() {
     h('p', {}, locked.map((a) => a.email).join(', ')), form, bioBtn || '')));
   // Straight to Windows Hello when that's how you unlocked last time (Settings → Security to turn off).
   const { lastUnlock } = await local.get('lastUnlock');
-  if (bioBtn && S.settings.autoBio && lastUnlock === 'bio' && document.hasFocus()) setTimeout(bioUnlock, 250);
+  if (bioBtn && S.settings.autoBio && lastUnlock === 'bio' && document.hasFocus() && !autoAsked) { autoAsked = true; setTimeout(bioUnlock, 250); }
 }
+
+// the automatic Windows Hello window opens once per lock, not again each time the lock screen redraws
+let autoAsked = false;
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'session' && Object.keys(changes).some((k) => k.endsWith(':key') && changes[k].newValue)) autoAsked = false; });
 
 function noAccounts() {
   root.replaceChildren(h('div', { className: 'lock' }, h('div', { className: 'box' },
