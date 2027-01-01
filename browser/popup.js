@@ -156,6 +156,7 @@ async function start() {
   // The Windows Hello window (#unlock=hello) fills the page you were on, not itself, and fills its own window.
   if (mode === 'unlock') {
     document.documentElement.dataset.windowed = '1';
+    if (modeKey === 'hello') document.documentElement.dataset.hellowait = '1';
     const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
     if (win) [tab] = await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => [tab]);
   }
@@ -866,6 +867,7 @@ function unlockView(opts = {}) {
       }
       if (opened) return setTimeout(() => window.close(), 100);
       // The browser wouldn't open the popup at all: this window becomes the vault instead (it closes when you click away).
+      await unhide();
       await chrome.windows.getCurrent().then((w) => chrome.windows.update(w.id, { focused: true })).catch(() => {});
       window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) window.close(); }, 1000));
     }
@@ -895,7 +897,10 @@ function unlockView(opts = {}) {
   // It opens where the toolbar popup was: at the top right of the browser window, not wherever the system puts new windows.
   // the background opens it (or brings the open one forward), so the toolbar popup can close at once
   const helloWindow = async () => {
-    await chrome.runtime.sendMessage({ wardenHello: 'popup' }).catch((e) => status(e.message));
+    // the middle of this screen: the Windows Hello window hides there, behind Windows' own prompt
+    const sc = window.screen || {};
+    const center = sc.availWidth ? { x: Math.round((sc.availLeft || 0) + sc.availWidth / 2), y: Math.round((sc.availTop || 0) + sc.availHeight / 2) } : null;
+    await chrome.runtime.sendMessage({ wardenHello: 'popup', center }).catch((e) => status(e.message));
     if (!mode) window.close();
   };
   // Windows Hello answers only a focused page: wait until the window has the focus (it may still be opening).
@@ -903,18 +908,33 @@ function unlockView(opts = {}) {
     const done = () => { window.removeEventListener('focus', done); ok(); };
     window.addEventListener('focus', done); setTimeout(done, 3000);
   }));
+  // The Windows Hello window hides behind Windows' prompt (small and blank in the middle of the screen). If Windows Hello
+  // is cancelled or fails, it grows into the usual unlock screen where the toolbar popup sits, for the master password.
+  const unhide = async () => {
+    if (!document.documentElement.dataset.hellowait) return;
+    delete document.documentElement.dataset.hellowait;
+    const [me, win] = await Promise.all([chrome.windows.getCurrent().catch(() => null), chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null)]);
+    if (!me) return;
+    const width = 400, height = 600;
+    const where = win ? { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 } : {};
+    await chrome.windows.update(me.id, { width, height, focused: true, ...where }).catch(() => chrome.windows.update(me.id, { width, height }).catch(() => {}));
+  };
   const hello = async () => {
     if (mode !== 'unlock') return helloWindow();
     await focused();
     await new Promise((ok) => setTimeout(ok, 200)); // let the new window settle before Windows Hello takes over
+    let unlockedNow = false;
+    const doneOpen = opened;
     await run(helloBtn, err, async () => {
       let n = 0;
       const u = await U();
       try { for (const a of bios) { await setKey(a, await u.unlockWithBio(a)); n++; } }
       catch (e) { if (e?.name === 'NotAllowedError' || /timed out or was not allowed/.test(e?.message)) throw new Error('Biometrics was cancelled or timed out. Press Unlock with Biometrics to try again, or use your master password.'); throw e; }
       if (!n) throw new Error('Windows Hello isn\'t set up for these vaults');
-      await opened('bio');
+      unlockedNow = true;
+      await doneOpen('bio');
     }).catch(() => {});
+    if (!unlockedNow) await unhide();
   };
   const helloBtn = h('button', { type: 'button', className: 'wide alt', onclick: hello }, icon('shield'), 'Unlock with Biometrics');
 
@@ -983,6 +1003,7 @@ function unlockView(opts = {}) {
     // Like Warden for Android: straight to the way you unlocked last time (unless you've started typing).
     // You pressed Windows Hello to get here, so the window asks for it straight away: one press, not two.
     if (mode === 'unlock' && /^hello/.test(modeKey || '') && canBio) return hello();
+    if (mode === 'unlock') unhide(); // nothing to ask Windows Hello for: show the unlock screen
     if (!auto || pw.value) return;
     if (got.lastUnlock === 'bio' && canBio && !mode) return helloWindow();
     if (got.lastUnlock === 'pin' && pins.length) pinForm();

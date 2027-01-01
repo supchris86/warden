@@ -527,3 +527,7 @@ form.login .or[hidden], form.login button[hidden] { display: none; }
 form.login > .or { margin: 10px 0 8px; }
 form.login > .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
 form.login > .or::before, form.login > .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+/* The Windows Hello window, hidden behind Windows' prompt: blank apart from a small note (it grows back if Hello is cancelled). */
+html[data-hellowait] body > * { visibility: hidden; }
+html[data-hellowait] body::after { content: "Waiting for Windows Hello\2026"; position: fixed; inset: 0; display: grid; place-items: center; font-size: 13px; opacity: .7; }

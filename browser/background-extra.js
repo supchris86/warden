@@ -213,14 +213,18 @@ async function closeVaultTab(id) {
 // vault tab both ask here: one popup-sized Warden window at the top right of the browser (where the toolbar popup sits), or
 // the one already open brought to the front. from: 'popup' (it reopens the toolbar popup when done) or 'tab' (the vault tab
 // that asked unlocks by itself and comes back to the front).
-async function helloWindow(from = 'popup') {
+async function helloWindow(from = 'popup', center = null) {
   const url = C.runtime.getURL(`popup.html#unlock=${from === 'tab' ? 'hello-tab' : 'hello'}`);
   const open = await C.tabs.query({ url: C.runtime.getURL('popup.html') + '*' }).catch(() => []);
   const there = open.find((t) => /#unlock=hello/.test(t.url || t.pendingUrl || ''));
   if (there) { await C.windows.update(there.windowId, { focused: true }).catch(() => {}); return; }
   const win = await C.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-  const width = 400, height = 600;
-  const where = win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 };
+  // From the toolbar popup: small and blank in the middle of the screen, where Windows' own Windows Hello prompt covers it,
+  // so all you see is that prompt (it grows into the unlock screen if Hello is cancelled). Otherwise where the popup sits.
+  const hide = from === 'popup' && center && Number.isFinite(center.x) && Number.isFinite(center.y);
+  const width = hide ? 300 : 400, height = hide ? 200 : 600;
+  const where = hide ? { left: Math.round(center.x - width / 2), top: Math.round(center.y - height / 2) }
+    : win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 };
   // Chrome refuses a place that's mostly off the screen (a small or odd screen): then wherever it puts windows
   await C.windows.create({ url, type: 'popup', width, height, focused: true, ...where })
     .catch(() => C.windows.create({ url, type: 'popup', width, height, focused: true }));
@@ -235,6 +239,6 @@ C.runtime.onMessage.addListener((m, sender) => {
   if (m?.wardenShrink && sender.tab) shrinkTo(sender.tab).catch(() => {});
   if (Number.isInteger(m?.wardenCloseVaultTab) && !sender.tab) closeVaultTab(m.wardenCloseVaultTab).catch(() => {});
   if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');
-  if (m?.wardenHello) helloWindow(m.wardenHello).catch(() => {});
+  if (m?.wardenHello) helloWindow(m.wardenHello, m.center).catch(() => {});
 });
 configureIdle().catch(() => {});
