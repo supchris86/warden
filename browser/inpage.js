@@ -2,6 +2,13 @@
 // shows the "save this login?" bar (popup.html in a frame). fillTab (autofill.js) also injects it into tabs opened
 // before the extension was loaded, hence the guard.
 if (!globalThis.bwliteFill) {
+  // Every message to Warden goes through here. When Warden is reloaded or updated, pages opened before keep this old
+  // script, and Chrome then throws "Extension context invalidated" straight away instead of failing the promise, which
+  // showed up as an error in the extension. Now that's a quiet no: the page simply has no Warden until it's reloaded.
+  const toWarden = (m) => {
+    try { return chrome.runtime.sendMessage(m) ?? Promise.resolve(); }
+    catch (e) { return Promise.reject(e); }
+  };
   const WARDEN_FONT = "'Warden Geist', Geist, system-ui, sans-serif";
   // off-screen, invisible or untabbable fields are honeypots, not the username. Not opacity: sites animate it.
   // reading: a name that can't be changed still says whose password this is; so does a hidden one marked as the username.
@@ -46,7 +53,7 @@ if (!globalThis.bwliteFill) {
   const fromVault = new Set(), typed = new Set(); // passwords filled in here; those in a password field at a click or submit
   // Fill assist (Settings > Autofill): the site's own rule from rules.js, asked once; null where there is none or it's off.
   let rule = null;
-  chrome.runtime.sendMessage({ wardenRule: true }).then((r) => { if (r && typeof r === 'object') rule = r; }).catch(() => {});
+  toWarden({ wardenRule: true }).then((r) => { if (r && typeof r === 'object') rule = r; }).catch(() => {});
   const ruled = (sel, reading) => { try { return sel ? [...document.querySelectorAll(sel)].find((i) => i instanceof HTMLInputElement && visible(i, reading)) : undefined; } catch { return undefined; } };
   const loginFields = (loose, reading) => {
     if (rule) {
@@ -116,7 +123,7 @@ if (!globalThis.bwliteFill) {
 
   // Geist, fetched once from the background as a data: URL (see geist() in background.js).
   let fontAsked;
-  const loadFont = () => fontAsked ??= chrome.runtime.sendMessage({ wardenFont: true }).then((url) => {
+  const loadFont = () => fontAsked ??= toWarden({ wardenFont: true }).then((url) => {
     if (typeof url === 'string' && url.startsWith('data:font/woff2;base64,')) return new FontFace('Warden Geist', `url(${url})`, { weight: '100 900' }).load().then((f) => document.fonts.add(f));
   }).catch(() => {});
 
@@ -166,10 +173,10 @@ if (!globalThis.bwliteFill) {
   }
   const letter = (name) => ((name || '?').replace(/^(www\.)/i, '')[0] || '?').toUpperCase();
   const loginEntry = (l) => ({ title: l.username || '(no username)', sub: l.name, letter: letter(l.name), pick: async () => {
-    const c = await chrome.runtime.sendMessage({ bwliteFillKey: l.k }).catch(() => null);
+    const c = await toWarden({ bwliteFillKey: l.k }).catch(() => null);
     if (!c || !bwliteFill(c.username, c.password, c.code)) return;
     const [a, ...id] = l.k.split(':');
-    chrome.runtime.sendMessage({ bwliteUsed: { a, id: id.join(':') } }).catch(() => {});
+    toWarden({ bwliteUsed: { a, id: id.join(':') } }).catch(() => {});
   } });
   // Card and address fields, by their autocomplete attribute first, then by what they're called (as formfill.js reads them).
   const CARD_AC = /^cc-(name|number|exp|exp-month|exp-year|csc)$/;
@@ -190,9 +197,9 @@ if (!globalThis.bwliteFill) {
     closeMenu();
     const ask = asked;
     if (rule?.totp && f === ruled(rule.totp)) { // fill assist: the site's 2-step code field gets the logins with codes
-      const logins = await chrome.runtime.sendMessage({ bwliteMenu: true, how }).catch(() => null);
+      const logins = await toWarden({ bwliteMenu: true, how }).catch(() => null);
       if (logins?.length && document.activeElement === f && asked === ask) showMenu(f, logins.map((l) => ({ ...loginEntry(l), sub: `2-step code · ${l.name}`, pick: async () => {
-        const c = await chrome.runtime.sendMessage({ bwliteFillKey: l.k, totpField: true }).catch(() => null);
+        const c = await toWarden({ bwliteFillKey: l.k, totpField: true }).catch(() => null);
         if (c?.code && document.contains(f)) { filling = true; f.focus(); filling = false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, c.code); f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); }
       } })));
       return;
@@ -203,7 +210,7 @@ if (!globalThis.bwliteFill) {
       // Instant: the logins asked for when the page loaded (see warm) show at once; a fresh answer replaces them.
       const early = how === 'click' || !menuOnClick ? fresh() : null;
       if (early?.length) showMenu(f, early.map(loginEntry));
-      const logins = await chrome.runtime.sendMessage({ bwliteMenu: true, how }).catch(() => null);
+      const logins = await toWarden({ bwliteMenu: true, how }).catch(() => null);
       if (Array.isArray(logins)) known = { at: Date.now(), logins: how === 'click' || !menuOnClick ? logins : known?.logins };
       if (asked !== ask || document.activeElement !== f) return;
       const same = early && logins && early.length === logins.length && early.every((l, n) => l.k === logins[n].k);
@@ -214,13 +221,13 @@ if (!globalThis.bwliteFill) {
     }
     const fk = pw ? null : formKind(f); // not beside a password: that's a login or a sign-up form
     if (!fk || (how !== 'click' && menuOnClick)) return;
-    const items = await chrome.runtime.sendMessage({ wardenForms: fk }).catch(() => null);
+    const items = await toWarden({ wardenForms: fk }).catch(() => null);
     if (items?.length && document.activeElement === f && asked === ask) showMenu(f, items.map((x) => ({ title: x.title, sub: x.sub, letter: letter(x.title),
-      pick: () => chrome.runtime.sendMessage({ wardenFormFill: x.k }).catch(() => {}) })));
+      pick: () => toWarden({ wardenFormFill: x.k }).catch(() => {}) })));
   }
   // Settings > Autofill > Display suggestions only when a field is clicked: the login menu asks the background itself.
   let menuOnClick = false;
-  chrome.storage?.local?.get('settings').then(({ settings }) => { menuOnClick = !!settings?.menuOnClick; }).catch(() => {});
+  try { chrome.storage?.local?.get('settings').then(({ settings }) => { menuOnClick = !!settings?.menuOnClick; }).catch(() => {}); } catch {}
   // The logins for this page, asked for as soon as a login field shows up (this also wakes the background), so the
   // menu opens the moment a field is focused instead of waiting for the background. Kept a minute; any change to
   // Warden's storage (unlock, lock, a new login, settings) drops it.
@@ -229,10 +236,10 @@ if (!globalThis.bwliteFill) {
   const warm = () => {
     if (warming || fresh() || !document.querySelector?.('input[type=password], input[autocomplete~=username]')) return;
     warming = true;
-    chrome.runtime.sendMessage({ bwliteMenu: true, how: 'click' }).then((logins) => { if (Array.isArray(logins)) known = { at: Date.now(), logins }; })
+    toWarden({ bwliteMenu: true, how: 'click' }).then((logins) => { if (Array.isArray(logins)) known = { at: Date.now(), logins }; })
       .catch(() => {}).finally(() => { warming = false; });
   };
-  chrome.storage?.onChanged?.addListener(() => { known = null; });
+  try { chrome.storage?.onChanged?.addListener(() => { known = null; }); } catch {}
   // click too: a field the page focused before this script ran (autofocus) gets no focusin when clicked
   document.addEventListener('focusin', (e) => maybeShow(e.target, 'focus'), true);
   document.addEventListener('click', (e) => e.isTrusted && e.target === document.activeElement && maybeShow(e.target, 'click'), true);
@@ -245,7 +252,7 @@ if (!globalThis.bwliteFill) {
     const pw = [...document.querySelectorAll('input[type=password]')].find((i) => visible(i) && !i.value && kind(i) !== 'new-password');
     if (!pw) return;
     autoloaded = true;
-    const c = await chrome.runtime.sendMessage({ wardenAutoload: true }).catch(() => null);
+    const c = await toWarden({ wardenAutoload: true }).catch(() => null);
     if (c?.password && !pw.value) bwliteFill(c.username, c.password, null);
   };
   // and once more when the page is idle: pages that draw their login form after loading
@@ -265,7 +272,7 @@ if (!globalThis.bwliteFill) {
   const send = (m) => { // one sign-in is a key press, a click and a submit: the same thing again says nothing new
     const text = JSON.stringify(m), again = text === last && Date.now() - lastAt < 1000;
     [last, lastAt] = [text, Date.now()];
-    if (!again) chrome.runtime.sendMessage({ bwliteSubmit: { ...m, href: location.href } }).catch(() => {});
+    if (!again) toWarden({ bwliteSubmit: { ...m, href: location.href } }).catch(() => {});
     return !again;
   };
   let look; // what the last click did, once the page has handled it; before the next click or key at the latest
@@ -295,7 +302,7 @@ if (!globalThis.bwliteFill) {
       const inputs = [...document.querySelectorAll('input')];
       if (!was.some(([i, type, v]) => (i.isConnected ? [i] : inputs).some((x) => x.value === v && x.type !== type && ['text', 'password'].includes(x.type)))) return; // the same type again is a page redrawing itself
       last = ''; // the same again is the submission
-      chrome.runtime.sendMessage({ bwliteSubmit: { username: '', password: '', onlyShown: true } }).catch(() => {});
+      toWarden({ bwliteSubmit: { username: '', password: '', onlyShown: true } }).catch(() => {});
     };
     setTimeout(() => look?.());
   }
@@ -310,7 +317,7 @@ if (!globalThis.bwliteFill) {
   // --- the save bar, top frame only
   let bar, barKey;
   const removeBar = () => { bar?.remove(); bar = null; };
-  const drop = (key, left) => { removeBar(); chrome.runtime.sendMessage({ bwliteSaveDrop: key, left }).catch(() => {}); }; // and forget the password
+  const drop = (key, left) => { removeBar(); toWarden({ bwliteSaveDrop: key, left }).catch(() => {}); }; // and forget the password
   const button = (root, text, onclick) => {
     const b = document.createElement('button');
     b.textContent = text;
@@ -345,7 +352,7 @@ if (!globalThis.bwliteFill) {
     const review = button(box, 'Review save', async (e) => {
       if (!e.isTrusted) return;
       review.disabled = true;
-      const result = await chrome.runtime.sendMessage({ bwliteSaveOpen: key }).catch(() => null);
+      const result = await toWarden({ bwliteSaveOpen: key }).catch(() => null);
       if (result?.opened) removeBar();
       else review.disabled = false;
     });
