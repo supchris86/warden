@@ -841,16 +841,33 @@ function unlockView(opts = {}) {
   const auto = st.settings?.autoUnlock === true && !opts.manual; // off unless turned on in Account security
   const opened = async (how) => {
     await local.set({ lastUnlock: how });
-    // the Windows Hello window has done its job: it closes, and Warden opens in the toolbar again
+    // the Windows Hello window has done its job
     if (mode === 'unlock') {
-      render(head, intro, h('p', { className: 'lockdone' }, icon('check'), 'Unlocked'));
       const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-      // asked for by the vault tab: it unlocks by itself, so it just comes back to the front; otherwise the toolbar popup opens
+      // asked for by the vault tab: it unlocks by itself, so it just comes back to the front
       if (modeKey === 'hello-tab') {
+        render(head, intro, h('p', { className: 'lockdone' }, icon('check'), 'Unlocked'));
         const [tab] = await chrome.tabs.query({ url: chrome.runtime.getURL('app.html') + '*' }).catch(() => []);
         if (tab) { await chrome.tabs.update(tab.id, { active: true }).catch(() => {}); await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {}); }
-      } else await chrome.action.openPopup?.(win ? { windowId: win.id } : {}).catch(() => {});
-      return setTimeout(() => window.close(), 150);
+        return setTimeout(() => window.close(), 150);
+      }
+      // from the toolbar: the vault opens in the toolbar popup again where the browser allows that (Chrome), and this
+      // window closes. Brave (and others) refuse to open the popup without a click, so then this window simply becomes
+      // the vault, right where the popup sits: no second click on the toolbar button.
+      let shown = false;
+      try {
+        await chrome.action.openPopup(win ? { windowId: win.id } : {});
+        await new Promise((ok) => setTimeout(ok, 250));
+        const popups = await chrome.runtime.getContexts?.({ contextTypes: ['POPUP'] }).catch(() => null);
+        shown = !popups || popups.length > 0;
+      } catch { shown = false; }
+      if (shown) {
+        render(head, intro, h('p', { className: 'lockdone' }, icon('check'), 'Unlocked'));
+        return setTimeout(() => window.close(), 150);
+      }
+      await chrome.windows.getCurrent().then((w) => chrome.windows.update(w.id, { focused: true })).catch(() => {});
+      // like the toolbar popup, it goes away when you click elsewhere (a second later, so a brief focus change isn't one)
+      window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) window.close(); }, 1000));
     }
     const problems = await loadVaults();
     vaultView();
