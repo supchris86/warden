@@ -915,7 +915,11 @@ function unlockView(opts = {}) {
       document.documentElement.dataset.handoff = '1';
       await new Promise((ok) => setTimeout(ok, 380));
     }
-    await chrome.runtime.sendMessage({ wardenHello: 'popup', center }).catch((e) => status(e.message));
+    // remembered, so a Windows Hello that keeps failing doesn't reopen itself every time Warden opens (see below)
+    await session.set({ helloTriedAt: Date.now() }).catch(() => {});
+    let sent = true;
+    await chrome.runtime.sendMessage({ wardenHello: 'popup', center }).catch((e) => { sent = false; status(e.message); });
+    if (!sent) { delete document.documentElement.dataset.handoff; return; } // the background didn't answer: stay, with the lock screen
     if (!mode) window.close();
   };
   // Windows Hello answers only a focused page: wait until the window has the focus (it may still be opening).
@@ -1019,10 +1023,17 @@ function unlockView(opts = {}) {
     if ((pins.length || canBio) && !or.isConnected) ways.before(or);
     // Like Warden for Android: straight to the way you unlocked last time (unless you've started typing).
     // You pressed Windows Hello to get here, so the window asks for it straight away: one press, not two.
-    if (mode === 'unlock' && /^hello/.test(modeKey || '') && canBio) return hello();
+    if (mode === 'unlock' && /^hello/.test(modeKey || '') && canBio) {
+      // a Windows Hello that never answers doesn't leave this window hidden: after 40 s it shows the unlock screen
+      setTimeout(() => { if (document.documentElement.dataset.hellowait) { status('Windows Hello didn\'t answer. Use your master password, or press Unlock with Biometrics again.'); unhide(); } }, 40000);
+      return hello();
+    }
     if (mode === 'unlock') unhide(); // nothing to ask Windows Hello for: show the unlock screen
     if (!auto || pw.value) return;
-    if (got.lastUnlock === 'bio' && canBio && !mode) return helloWindow();
+    if (got.lastUnlock === 'bio' && canBio && !mode) {
+      const { helloTriedAt } = await session.get('helloTriedAt').catch(() => ({}));
+      if (!(Date.now() - (helloTriedAt || 0) < 20000)) return helloWindow(); // tried in the last 20 s: wait for a press instead
+    }
     if (got.lastUnlock === 'pin' && pins.length) pinForm();
   }).catch(() => {});
 }
@@ -2525,4 +2536,19 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-start().catch((e) => mode === 'save' ? closeSave() : render(h('p', { className: 'err' }, e?.message || String(e))));
+// If Warden can't open (an error, or something that never finishes), it says so and offers to restart itself, instead of
+// a blank or frozen window.
+function rescue(reason) {
+  if (mode === 'save') return closeSave();
+  delete document.documentElement.dataset.handoff; delete document.documentElement.dataset.hellowait;
+  render(h('div', { className: 'lockintro' },
+    h('h2', {}, 'Warden hit a snag'),
+    h('p', { className: 'muted' }, reason || 'Something stopped Warden from opening.'),
+    h('button', { type: 'button', className: 'primary wide', onclick: () => chrome.runtime.sendMessage({ wardenReload: true }).catch(() => chrome.runtime.reload()) }, 'Restart Warden'),
+    h('p', { className: 'muted' }, 'Your vaults are safe: restarting only reloads the extension.')));
+}
+let started = false;
+setTimeout(() => { if (!started && !app.childElementCount) rescue('Warden took too long to open.'); }, 8000);
+addEventListener('unhandledrejection', (e) => { if (!app.childElementCount) rescue(e.reason?.message || String(e.reason)); });
+addEventListener('error', (e) => { if (!app.childElementCount) rescue(e.message); });
+start().then(() => { started = true; }, (e) => { started = true; rescue(e?.message || String(e)); });

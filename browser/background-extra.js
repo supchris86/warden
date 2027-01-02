@@ -216,8 +216,9 @@ async function closeVaultTab(id) {
 async function helloWindow(from = 'popup', center = null) {
   const url = C.runtime.getURL(`popup.html#unlock=${from === 'tab' ? 'hello-tab' : 'hello'}`);
   const open = await C.tabs.query({ url: C.runtime.getURL('popup.html') + '*' }).catch(() => []);
-  const there = open.find((t) => /#unlock=hello/.test(t.url || t.pendingUrl || ''));
-  if (there) { await C.windows.update(there.windowId, { focused: true }).catch(() => {}); return; }
+  // A Windows Hello window left from before (stuck behind Windows' prompt, or hidden after a Hello that never answered) is
+  // closed, never brought back: each try starts fresh, so a stuck window can't swallow every later click.
+  for (const t of open.filter((x) => /#unlock=hello/.test(x.url || x.pendingUrl || ''))) await C.windows.remove(t.windowId).catch(() => {});
   const win = await C.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
   // From the toolbar popup: small and blank in the middle of the screen, where Windows' own Windows Hello prompt covers it,
   // so all you see is that prompt (it grows into the unlock screen if Hello is cancelled). Otherwise where the popup sits.
@@ -230,6 +231,15 @@ async function helloWindow(from = 'popup', center = null) {
     .catch(() => C.windows.create({ url, type: 'popup', width, height, focused: true }));
 }
 
+// Stray Windows Hello windows from an earlier run (the browser closed mid-unlock, or the extension restarted) are closed
+// whenever the background starts, so nothing invisible is left holding the focus.
+async function closeStrayHelloWindows() {
+  const open = await C.tabs.query({ url: C.runtime.getURL('popup.html') + '*' }).catch(() => []);
+  for (const t of open.filter((x) => /#unlock=hello/.test(x.url || x.pendingUrl || ''))) await C.windows.remove(t.windowId).catch(() => {});
+}
+C.runtime.onStartup?.addListener(() => closeStrayHelloWindows().catch(() => {}));
+C.runtime.onInstalled?.addListener(() => closeStrayHelloWindows().catch(() => {}));
+
 // --- messages ---------------------------------------------------------------------------------------------------------------------
 
 C.runtime.onMessage.addListener((m, sender) => {
@@ -240,5 +250,6 @@ C.runtime.onMessage.addListener((m, sender) => {
   if (Number.isInteger(m?.wardenCloseVaultTab) && !sender.tab) closeVaultTab(m.wardenCloseVaultTab).catch(() => {});
   if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');
   if (m?.wardenHello) helloWindow(m.wardenHello, m.center).catch(() => {});
+  if (m?.wardenReload) C.runtime.reload();
 });
 configureIdle().catch(() => {});
