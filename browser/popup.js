@@ -168,7 +168,8 @@ async function start() {
   }
   bw.setDefaultMatch?.(st.settings?.uriMatch); // Settings > Autofill > Default URI match detection
   // The toolbar button pressed while the full vault is the tab on screen: back to the small window (that tab closes).
-  if (!mode && chrome.runtime.getURL && tab?.url?.startsWith(chrome.runtime.getURL('app.html'))) chrome.runtime.sendMessage({ wardenCloseVaultTab: tab.id }).catch(() => {});
+  // (0.9.20) The vault tab is left alone when the popup opens over it: closing the tab on screen closed the popup too in
+  // Brave, which then wouldn't reopen it, so Warden ended up in a separate window.
   if (mode === 'pk') {
     if (!(pk = s[`pk:${modeKey}`])) return window.close();
     if (!['create', 'get'].includes(pk.kind) || typeof pk.id !== 'string' || !Number.isInteger(pk.tabId)
