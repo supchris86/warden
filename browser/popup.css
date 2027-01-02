@@ -529,8 +529,8 @@ form.login > .or { display: flex; align-items: center; gap: 12px; color: var(--m
 form.login > .or::before, form.login > .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 
 /* The Windows Hello window, hidden behind Windows' prompt: blank apart from a small note (it grows back if Hello is cancelled). */
-html[data-hellowait] body > * { visibility: hidden; }
-html[data-hellowait] body::after { content: "Waiting for Windows Hello\2026"; position: fixed; inset: 0; display: grid; place-items: center; font-size: 13px; opacity: .7; }
+/* the Windows Hello window shows the whole unlock screen (never a blank window), with a banner while Windows Hello asks */
+html[data-hellowait] body::after { content: "Confirm it\2019s you with Windows Hello\2026"; position: fixed; left: 12px; right: 12px; top: 10px; z-index: 20; padding: 10px 12px; border-radius: 12px; text-align: center; font-size: 13px; font-weight: 600; color: var(--on-primary); background: var(--primary); box-shadow: 0 4px 16px rgba(0,0,0,.25); pointer-events: none; }
 
 /* Windows Hello hand-off (toolbar popup): everything but the lock fades away, the lock comes forward and glows, and a
    line says Windows Hello is next. */

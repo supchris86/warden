@@ -222,7 +222,9 @@ async function helloWindow(from = 'popup', center = null) {
   const win = await C.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
   // From the toolbar popup: small and blank in the middle of the screen, where Windows' own Windows Hello prompt covers it,
   // so all you see is that prompt (it grows into the unlock screen if Hello is cancelled). Otherwise where the popup sits.
-  const hide = from === 'popup' && center && Number.isFinite(center.x) && Number.isFinite(center.y);
+  // (0.9.18) never hidden any more: a small blank window waiting behind Windows' prompt looked frozen whenever the prompt
+  // didn't come up in front. The window is the usual unlock screen where the popup sits, with a Windows Hello banner.
+  const hide = false && center;
   const width = hide ? 300 : 400, height = hide ? 200 : 600;
   const where = hide ? { left: Math.round(center.x - width / 2), top: Math.round(center.y - height / 2) }
     : win && { left: Math.max(0, win.left + win.width - width - 16), top: win.top + 80 };

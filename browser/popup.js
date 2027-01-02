@@ -930,6 +930,8 @@ function unlockView(opts = {}) {
     await chrome.runtime.sendMessage({ wardenHello: 'popup', center }).catch((e) => { sent = false; status(e.message); });
     if (!sent) { delete document.documentElement.dataset.handoff; return; } // the background didn't answer: stay, with the lock screen
     if (!mode) window.close();
+    // if the popup didn't close for any reason, it never stays faded out: the lock screen comes back
+    setTimeout(() => delete document.documentElement.dataset.handoff, 1500);
   };
   // Windows Hello answers only a focused page: wait until the window has the focus (it may still be opening).
   const focused = () => (document.hasFocus() ? Promise.resolve() : new Promise((ok) => {
@@ -1034,7 +1036,7 @@ function unlockView(opts = {}) {
     // You pressed Windows Hello to get here, so the window asks for it straight away: one press, not two.
     if (mode === 'unlock' && /^hello/.test(modeKey || '') && canBio) {
       // a Windows Hello that never answers doesn't leave this window hidden: after 40 s it shows the unlock screen
-      setTimeout(() => { if (document.documentElement.dataset.hellowait) { status('Windows Hello didn\'t answer. Use your master password, or press Unlock with Biometrics again.'); unhide(); } }, 40000);
+      setTimeout(() => { if (document.documentElement.dataset.hellowait) { status('Windows Hello didn\'t answer. Use your master password, or press Unlock with Biometrics again.'); unhide(); } }, 20000);
       return hello();
     }
     if (mode === 'unlock') unhide(); // nothing to ask Windows Hello for: show the unlock screen
