@@ -38,7 +38,7 @@ class FillTarget(
     val label: String get() = webDomain?.removePrefix("www.") ?: packageName
     val uri: String get() = webDomain?.let { "https://${it.removePrefix("www.")}" } ?: "androidapp://$packageName"
 
-    /** Logins that belong to this screen: same site (or a subdomain of it) for web pages, the app's id for apps. */
+    /** Logins that belong to this screen: the same site for web pages (see [UriMatch]), the app's id for apps. */
     fun matches(items: List<VaultItem>): List<VaultItem> = items.filter { it.type == ItemType.LOGIN && it.active && matches(it) }
 
     fun matches(item: VaultItem): Boolean {
@@ -48,8 +48,9 @@ class FillTarget(
             val s = u.uri.trim()
             if (s.startsWith("androidapp://")) return@any domain == null && s.removePrefix("androidapp://").trimEnd('/') == packageName
             if (domain == null) return@any false
-            val h = hostOf(s)?.lowercase() ?: return@any false
-            domain == h || domain.endsWith(".$h") || h.endsWith(".$domain")
+            // Bitwarden's matching: the same site by default (login.example.com fills on www.example.com), or the
+            // address's own match setting (host, exact, regular expression, never)
+            UriMatch.matches(s, u.match, domain)
         }
     }
 
