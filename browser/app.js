@@ -100,7 +100,15 @@ async function lockView() {
   const pin = h('input', { type: 'password', inputMode: 'numeric', placeholder: 'PIN', autocomplete: 'off', pattern: '\\d{4,12}', required: true });
   let usePin = pins.length > 0;
   const btn = h('button', { className: 'primary' }, 'Unlock');
-  const opened = async (n) => { if (!n) throw new Error('Nothing opened'); await readKeys(); await start(); };
+  const opened = async (n) => {
+    if (!n) throw new Error('Nothing opened');
+    await readKeys(); await start();
+    // the success check over the vault, as in the toolbar popup (skipped with reduced motion)
+    if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.dataset.arrive = '1';
+      setTimeout(() => delete document.documentElement.dataset.arrive, 1100);
+    }
+  };
   const form = h('form', { className: 'edit', onsubmit: (e) => {
     e.preventDefault();
     busy(btn, async () => {

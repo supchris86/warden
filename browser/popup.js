@@ -33,6 +33,12 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 const present = (kids) => kids.flat().filter((k) => k != null && k !== false && k !== '' && k !== 0); // `n && node` children
+/** The success check: it pops in over the vault (or the "Vault added" page) and fades, after a sign-in or an unlock. */
+function celebrate() {
+  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  document.documentElement.dataset.arrive = '1';
+  setTimeout(() => delete document.documentElement.dataset.arrive, 1100);
+}
 const render = (...kids) => { app.className = ''; if (app.style) app.style.height = ''; app.replaceChildren(...present(kids)); }; // which would print the others as "false" or "null"
 const field = (label, el) => h('label', {}, label, el);
 const brandMark = () => h('img', { className: 'mark', src: 'icons/48.png', alt: '' });
@@ -474,6 +480,7 @@ async function altLoginView(kind) {
   const err = h('p', { className: 'err' }), host = (() => { try { return new URL(d.server).host; } catch { return d.server; } })();
   const done = async (a) => {
     await session.remove('loginDraft');
+    celebrate();
     render(title('Warden'), h('div', { className: 'altdone' }, icon('shield'), h('h2', {}, 'Vault added'), h('p', { className: 'muted' }, `${a.email} is ready. Open Warden from the toolbar.`)),
       h('button', { className: 'primary wide', onclick: () => window.close() }, 'Close'));
     setTimeout(() => window.close(), 2500);
@@ -743,6 +750,7 @@ function loginView(waiting) {
       await session.remove('login');
       await addLoggedIn(srv, mail, r);
       vaultView();
+      celebrate(); // signed in
     } catch (e) {
       if (cancelled) return;
       if (!e.need) throw e;
@@ -882,6 +890,7 @@ function unlockView(opts = {}) {
     }
     const problems = await loadVaults();
     vaultView();
+    celebrate(); // unlocked (password, PIN or Windows Hello)
     if (problems) status(problems);
     refreshStale();
   };
