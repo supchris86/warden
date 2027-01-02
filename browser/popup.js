@@ -1014,7 +1014,7 @@ function unlockView(opts = {}) {
     foot);
   pw.focus();
   if (!globalThis.chrome?.storage?.local) return;
-  local.get([...todo.flatMap((a) => [`${a.id}:pin`, `${a.id}:bio`]), 'lastUnlock']).then((got) => {
+  local.get([...todo.flatMap((a) => [`${a.id}:pin`, `${a.id}:bio`]), 'lastUnlock']).then(async (got) => {
     if (!form.isConnected) return;
     pins = todo.filter((a) => got[`${a.id}:pin`]); bios = todo.filter((a) => got[`${a.id}:bio`]);
     canBio = bios.length > 0 && !!globalThis.PublicKeyCredential;
@@ -2548,7 +2548,8 @@ function rescue(reason) {
     h('p', { className: 'muted' }, 'Your vaults are safe: restarting only reloads the extension.')));
 }
 let started = false;
-setTimeout(() => { if (!started && !app.childElementCount) rescue('Warden took too long to open.'); }, 8000);
-addEventListener('unhandledrejection', (e) => { if (!app.childElementCount) rescue(e.reason?.message || String(e.reason)); });
-addEventListener('error', (e) => { if (!app.childElementCount) rescue(e.message); });
-start().then(() => { started = true; }, (e) => { started = true; rescue(e?.message || String(e)); });
+const emptyPopup = () => (app.childElementCount ?? app.children?.length ?? 1) === 0;
+setTimeout(() => { if (!started && emptyPopup()) rescue('Warden took too long to open.'); }, 8000);
+globalThis.addEventListener?.('unhandledrejection', (e) => { if (emptyPopup()) rescue(e.reason?.message || String(e.reason)); });
+globalThis.addEventListener?.('error', (e) => { if (emptyPopup()) rescue(e.message); });
+start().catch((e) => rescue(e?.message || String(e))).finally(() => { started = true; });
