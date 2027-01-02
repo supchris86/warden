@@ -247,7 +247,24 @@ C.runtime.onInstalled?.addListener(() => closeStrayHelloWindows().catch(() => {}
 C.runtime.onMessage.addListener((m, sender) => {
   if (sender.id !== C.runtime.id) return;
   if (m?.wardenClip) scheduleClear().catch(() => {});
-  if (m?.wardenSettings) { configureIdle().catch(() => {}); menus().catch(() => {}); }
+  if (m?.wardenSettings) { // The Windows Hello window asks for the toolbar popup from here when the browser won't open it from that window.
+C.runtime.onMessage.addListener((m, sender, reply) => {
+  if (sender.id !== C.runtime.id || !('wardenOpenPopup' in (m || {}))) return;
+  (async () => {
+    const id = Number.isInteger(m.wardenOpenPopup) ? m.wardenOpenPopup : undefined;
+    for (let i = 0; i < 3; i++) {
+      try {
+        if (id !== undefined) await C.windows.update(id, { focused: true }).catch(() => {});
+        await new Promise((ok) => setTimeout(ok, 150));
+        await C.action.openPopup(id !== undefined ? { windowId: id } : {});
+        return true;
+      } catch { await new Promise((ok) => setTimeout(ok, 250)); }
+    }
+    return false;
+  })().then(reply, () => reply(false));
+  return true;
+});
+configureIdle().catch(() => {}); menus().catch(() => {}); }
   if (m?.wardenShrink && sender.tab) shrinkTo(sender.tab).catch(() => {});
   if (Number.isInteger(m?.wardenCloseVaultTab) && !sender.tab) closeVaultTab(m.wardenCloseVaultTab).catch(() => {});
   if (m?.wardenOpen) openVault(typeof m.wardenOpen === 'string' ? m.wardenOpen : '');

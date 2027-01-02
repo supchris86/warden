@@ -882,6 +882,8 @@ function unlockView(opts = {}) {
       for (let i = 0; i < 3 && !opened; i++) {
         try { await openPopup(); opened = true; } catch { await new Promise((ok) => setTimeout(ok, 250)); }
       }
+      // some browsers (Brave) refuse it from this window but allow the background to ask
+      if (!opened) opened = await chrome.runtime.sendMessage({ wardenOpenPopup: win?.id ?? null }).then((r) => r === true).catch(() => false);
       if (opened) return setTimeout(() => window.close(), 100);
       // The browser wouldn't open the popup at all: this window becomes the vault instead (it closes when you click away).
       await unhide();
